@@ -245,14 +245,12 @@ function App() {
     setUpdateSetStatus("Reloading latest set...");
     try {
       const sets = await fetchWorkoutSets(editingSet.workout_id);
+      setWorkoutSets(sets);
       const latestSet = sets.find((set) => set.id === editingSet.id);
 
       if (!latestSet) {
         throw new Error("This set no longer exists.");
       }
-      setWorkoutSets((currentSets) =>
-        currentSets.map((set) => (set.id === latestSet.id ? latestSet : set)),
-      );
       setEditingSet(latestSet);
       setHasSetConflict(false);
       setUpdateSetStatus("Latest set loaded. Review your edits before saving");
@@ -373,6 +371,7 @@ function App() {
                   }
                   setEditingSet(null);
                   setHasSetConflict(false);
+                  setUpdateSetStatus("");
                 }}
               >
                 Cancel
