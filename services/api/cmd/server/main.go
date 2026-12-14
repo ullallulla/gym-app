@@ -105,6 +105,9 @@ func (app *application) listWorkouts(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Could not load workouts", http.StatusInternalServerError)
 			return
 		}
+
+		workout.normalizeTimestamps()
+
 		workouts = append(workouts, workout)
 	}
 
@@ -159,6 +162,8 @@ func (app *application) getWorkout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not load workout", http.StatusInternalServerError)
 		return
 	}
+
+	workout.normalizeTimestamps()
 
 	w.Header().Set("Content-Type", "application/json")
 
@@ -234,6 +239,9 @@ func (app *application) listWorkoutSets(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, "Could not load workout sets", http.StatusInternalServerError)
 			return
 		}
+
+		workoutSet.normalizeTimestamps()
+
 		workoutSets = append(workoutSets, workoutSet)
 	}
 
@@ -349,7 +357,8 @@ func (app *application) createWorkout(w http.ResponseWriter, r *http.Request) {
 			&originalStartedAt,
 		)
 		if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
-			http.Error(w, "Could not load workout", http.StatusInternalServerError)
+			log.Printf("lookup existing workout: %v", lookupErr)
+			http.Error(w, "Could not create workout", http.StatusInternalServerError)
 			return
 		}
 
@@ -358,6 +367,7 @@ func (app *application) createWorkout(w http.ResponseWriter, r *http.Request) {
 			originalStartedAt.Time.Equal(request.StartedAt) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
+			workout.normalizeTimestamps()
 			if err := json.NewEncoder(w).Encode(workout); err != nil {
 				log.Printf("write workout retry response: %v", err)
 			}
@@ -369,14 +379,16 @@ func (app *application) createWorkout(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		log.Printf("allocate workout: %v", err)
-		http.Error(w, "Could not create a workout", http.StatusInternalServerError)
+		http.Error(w, "Could not create workout", http.StatusInternalServerError)
 		return
 	}
+
+	workout.normalizeTimestamps()
 
 	payload, err := json.Marshal(workout)
 	if err != nil {
 		log.Printf("serialize workout: %v", err)
-		http.Error(w, "Could not create a workout", http.StatusInternalServerError)
+		http.Error(w, "Could not create workout", http.StatusInternalServerError)
 		return
 	}
 
@@ -394,13 +406,13 @@ func (app *application) createWorkout(w http.ResponseWriter, r *http.Request) {
 		payload,
 	); err != nil {
 		log.Printf("inserting change log event: %v", err)
-		http.Error(w, "Could not add change log event", http.StatusInternalServerError)
+		http.Error(w, "Could not create workout", http.StatusInternalServerError)
 		return
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		log.Printf("commit database changes: %v", err)
-		http.Error(w, "Could not commit database changes", http.StatusInternalServerError)
+		http.Error(w, "Could not create workout", http.StatusInternalServerError)
 		return
 	}
 
@@ -550,6 +562,8 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Could not create workout set", http.StatusInternalServerError)
 		return
 	}
+
+	workoutSet.normalizeTimestamps()
 
 	payload, err := json.Marshal(workoutSet)
 
@@ -711,6 +725,8 @@ func (app *application) updateWorkoutSet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	workoutSet.normalizeTimestamps()
+
 	payload, err := json.Marshal(workoutSet)
 
 	if err != nil {
@@ -753,6 +769,15 @@ func (app *application) updateWorkoutSet(w http.ResponseWriter, r *http.Request)
 
 func normalizeWorkoutStart(t time.Time) time.Time {
 	return t.UTC().Truncate(time.Microsecond)
+}
+
+func (w *Workout) normalizeTimestamps() {
+	w.StartedAt = w.StartedAt.UTC()
+	w.CreatedAt = w.CreatedAt.UTC()
+}
+
+func (ws *WorkoutSet) normalizeTimestamps() {
+	ws.CreatedAt = ws.CreatedAt.UTC()
 }
 
 func main() {

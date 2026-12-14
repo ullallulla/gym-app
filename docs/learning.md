@@ -4,23 +4,22 @@ Updated: 2026-12-14.
 
 ## Current progress
 
-- Milestone 1 editing/conflict recovery is complete (including full-list conflict reload and Cancel status cleanup).
-- Milestone 2 workout-create retries are implemented end-to-end (server verified on schema version 4; web generates UUID v4 with plain-HTTP fallback and retains pending payloads across retryable failures). Remaining: Go cleanup, migration 5, fixture/automated DB tests, then splitting `main.go` and `App.tsx` before exercise blocks. Contracts and decisions are in `PLAN.md`.
+- Milestone 1 editing/conflict recovery is complete.
+- Milestone 2 workout-create retries are complete across server and web, and Go error logging/messages, `go mod tidy`, and UTC timestamp normalization are done. Remaining queued fixes: migration 5, fixture cleanup, automated DB tests; then splitting `main.go` and `App.tsx` before exercise blocks. Contracts and decisions are in `PLAN.md`.
 
-## Active exercise — Go error logging, mod tidy, and UTC timestamps
+## Active exercise — Migration 5: tighten schema constraints
 
-Not started. In `services/api/cmd/server/main.go`:
-- Log `lookupErr` before returning 500 in `createWorkout`, and unify all 500s in `createWorkout` to `"Could not create workout"`.
-- Normalize scanned `time.Time` fields (`Workout.StartedAt`, `Workout.CreatedAt`, `WorkoutSet.CreatedAt`) to `.UTC()` right after `Scan` (before `json.Marshal` and JSON encoding).
-- Run `go -C services/api mod tidy`, `go -C services/api vet ./...`, and `go -C services/api test ./...`.
+Not started. Create `services/api/migrations/00005_tighten_schema_constraints.sql` (never edit applied migrations 1–4) with `-- +goose Up` and reversible `-- +goose Down`:
+- Rename `workouts` constraint `original_name` to a descriptive name (e.g. `workouts_original_fields_pair_check`).
+- Add a nonblank check on `workouts.name` (`length(btrim(name)) > 0`, matching `workout_sets.exercise_name`).
+- Add a check on `change_log.entity_type` (`entity_type IN ('workout', 'workout_set')`).
 
 ## Queued fix exercises
 
 One at a time.
 
-1. Migration 5: rename constraint `original_name`; require nonblank `workouts.name`; check `change_log.entity_type`. Never edit applied migrations.
-2. Fixture: build change-log payloads explicitly; comment that null `original_*` intentionally tests the unverifiable-retry 409.
-3. Automate PostgreSQL handler checks, gated by `TEST_DATABASE_URL`.
+1. Fixture: build change-log payloads explicitly; comment that null `original_*` intentionally tests the unverifiable-retry 409.
+2. Automate PostgreSQL handler checks, gated by `TEST_DATABASE_URL`.
 
 ## Essential constraints
 
@@ -31,7 +30,7 @@ One at a time.
 
 ## Latest verification
 
-- Actual checks: 2026-11-02, 19 handler/PostgreSQL requests passed (conflicts, ownership, normalization, edits, concurrency, counter/event preservation); migration 4 Up/Down verified. 2026-12-14, `vp check` (with strict TypeScript and type-aware lint) passes in `apps/web`.
+- Actual checks: 2026-11-02, 19 handler/PostgreSQL requests passed (conflicts, ownership, normalization, edits, concurrency, counter/event preservation); migration 4 Up/Down verified. 2026-12-14, `vp check` (strict TS + type-aware lint) passes in `apps/web`; `go vet ./...` and `go test -count=1 ./...` pass in `services/api`.
 - User results: Goose applied migration 4; milestone 1 browser flows and WSL listing verified.
 
 ## Startup
