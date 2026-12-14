@@ -5,6 +5,7 @@ import {
   updateWorkoutSet,
   type WorkoutSet,
   ApiError,
+  toApiError,
 } from "./workoutSets";
 
 type Workout = {
@@ -53,7 +54,7 @@ function App() {
     try {
       const response = await fetch(url);
       if (!response.ok) {
-        throw new Error(`Response status: ${response.status}`);
+        throw await toApiError(response);
       }
       const result = await response.json();
       setApiStatus(result.status);
@@ -85,7 +86,7 @@ function App() {
     try {
       const response = await fetch(url);
       if (!response.ok) {
-        throw new Error(`Response.status: ${response.status}`);
+        throw await toApiError(response);
       }
       const result: Workout = await response.json();
       const sets = await fetchWorkoutSets(id);
@@ -106,7 +107,7 @@ function App() {
     try {
       const response = await fetch(url);
       if (!response.ok) {
-        throw new Error(`Response.status: ${response.status}`);
+        throw await toApiError(response);
       }
       const result: Workout[] = await response.json();
       setWorkouts(result);
@@ -132,7 +133,7 @@ function App() {
         body: JSON.stringify(request),
       });
       if (!response.ok) {
-        throw new Error(`Response.status: ${response.status}`);
+        throw await toApiError(response);
       }
       const workout: Workout = await response.json();
       setWorkoutName("");

@@ -21,10 +21,15 @@ export type UpdateWorkoutSetRequest = CreateWorkoutSetRequest & {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number) {
-    super(`Response status: ${status}`);
+  constructor(status: number, message?: string) {
+    super(message || `Response status: ${status}`);
     this.status = status;
   }
+}
+
+export async function toApiError(response: Response): Promise<ApiError> {
+  const message = (await response.text()).trim();
+  return new ApiError(response.status, message);
 }
 
 export async function fetchWorkoutSets(workoutId: string): Promise<WorkoutSet[]> {
@@ -33,7 +38,7 @@ export async function fetchWorkoutSets(workoutId: string): Promise<WorkoutSet[]>
   const response = await fetch(url);
 
   if (!response.ok) {
-    throw new Error(`Response status: ${response.status}`);
+    throw await toApiError(response);
   }
   const result = await response.json();
   return result;
@@ -50,7 +55,7 @@ export async function createWorkoutSet(
     body: JSON.stringify(request),
   });
   if (!response.ok) {
-    throw new Error(`Response status: ${response.status}`);
+    throw await toApiError(response);
   }
 
   const workoutSet: WorkoutSet = await response.json();
@@ -70,7 +75,7 @@ export async function updateWorkoutSet(
     body: JSON.stringify(request),
   });
   if (!response.ok) {
-    throw new ApiError(response.status);
+    throw await toApiError(response);
   }
 
   const workoutSet: WorkoutSet = await response.json();
