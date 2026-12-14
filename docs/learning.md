@@ -5,21 +5,20 @@ Updated: 2026-12-14.
 ## Current progress
 
 - Milestone 1 editing/conflict recovery is complete.
-- Milestone 2 workout-create retries are verified on the server (schema version 4). On web, strict TypeScript, type-aware Vite+ checks, typed `CreateWorkoutRequest`, and `ApiError` with server messages are all in place. Next: stable UUID generation and pending create payload retention. Contracts and decisions are in `PLAN.md`.
+- Milestone 2 workout-create retries are implemented end-to-end (server verified on schema version 4; web now generates a UUID v4 with plain-HTTP fallback and retains pending create payloads across retryable failures). Remaining: queued polish/Go/migration/test fixes, then splitting `main.go` and `App.tsx` before exercise blocks. Contracts and decisions are in `PLAN.md`.
 
-## Active exercise — Web create UUID & retry payload retention
+## Active exercise — Conflict reload & Cancel cleanup
 
-Not started. In `apps/web/src/App.tsx`: add a UUID v4 helper (`crypto.randomUUID()` with `crypto.getRandomValues` fallback for plain HTTP WSL IP), retain the pending `CreateWorkoutRequest` across network/5xx retries, and clear it on decoded 200/201 success, non-retryable 4xx (e.g. 400/409), or workout name edits.
+Not started. In `apps/web/src/App.tsx`: in `handleReloadWorkoutSet`, replace the whole `workoutSets` list with the freshly fetched `sets` (including when the edited set no longer exists); in the edit form's Cancel handler, also clear `updateSetStatus`.
 
 ## Queued fix exercises
 
 One at a time.
 
-1. Conflict reload replaces the whole set list; Cancel clears the update status.
-2. Go: log `lookupErr`; use one "Could not create workout" message; `go mod tidy`; return scanned timestamps in UTC.
-3. Migration 5: rename constraint `original_name`; require nonblank `workouts.name`; check `change_log.entity_type`. Never edit applied migrations.
-4. Fixture: build change-log payloads explicitly; comment that null `original_*` intentionally tests the unverifiable-retry 409.
-5. Automate PostgreSQL handler checks, gated by `TEST_DATABASE_URL`.
+1. Go: log `lookupErr`; use one "Could not create workout" message; `go mod tidy`; return scanned timestamps in UTC.
+2. Migration 5: rename constraint `original_name`; require nonblank `workouts.name`; check `change_log.entity_type`. Never edit applied migrations.
+3. Fixture: build change-log payloads explicitly; comment that null `original_*` intentionally tests the unverifiable-retry 409.
+4. Automate PostgreSQL handler checks, gated by `TEST_DATABASE_URL`.
 
 ## Essential constraints
 

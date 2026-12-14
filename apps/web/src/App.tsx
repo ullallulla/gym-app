@@ -23,6 +23,18 @@ type CreateWorkoutRequest = {
   started_at: string;
 };
 
+function generateUuid(): string {
+  if (typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 function App() {
   const [apiStatus, setApiStatus] = useState("Not checked");
   const [workouts, setWorkouts] = useState<Workout[]>([]);
@@ -47,6 +59,7 @@ function App() {
   const [updateSetStatus, setUpdateSetStatus] = useState("");
   const [hasSetConflict, setHasSetConflict] = useState(false);
   const [isReloadingSet, setIsReloadingSet] = useState(false);
+  const [pendingCreate, setPendingCreate] = useState<CreateWorkoutRequest | null>(null);
 
   async function checkApi() {
     const url = "/api/health";
@@ -123,10 +136,12 @@ function App() {
     setIsCreating(true);
     setCreateStatus("Creating...");
     try {
-      const request: CreateWorkoutRequest = {
+      const request: CreateWorkoutRequest = pendingCreate ?? {
+        id: generateUuid(),
         name: workoutName,
         started_at: new Date().toISOString(),
       };
+      setPendingCreate(request);
       const response = await fetch("/api/workouts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -136,10 +151,20 @@ function App() {
         throw await toApiError(response);
       }
       const workout: Workout = await response.json();
+      setPendingCreate(null);
       setWorkoutName("");
       setCreateStatus(`Created ${workout.name}`);
       await loadWorkouts();
     } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 408 &&
+        error.status !== 429
+      ) {
+        setPendingCreate(null);
+      }
       const message = error instanceof Error ? error.message : "Unknown error";
       setCreateStatus(`Error: ${message}`);
     } finally {
@@ -425,7 +450,10 @@ function App() {
           disabled={isCreating}
           type="text"
           value={workoutName}
-          onChange={(event) => setWorkoutName(event.target.value)}
+          onChange={(event) => {
+            setWorkoutName(event.target.value);
+            setPendingCreate(null);
+          }}
         />
         <button type="submit" disabled={isCreating || workoutName.trim() === ""}>
           Create Workout
