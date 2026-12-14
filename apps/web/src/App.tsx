@@ -16,6 +16,12 @@ type Workout = {
   revision: number;
 };
 
+type CreateWorkoutRequest = {
+  id?: string;
+  name: string;
+  started_at: string;
+};
+
 function App() {
   const [apiStatus, setApiStatus] = useState("Not checked");
   const [workouts, setWorkouts] = useState<Workout[]>([]);
@@ -116,13 +122,14 @@ function App() {
     setIsCreating(true);
     setCreateStatus("Creating...");
     try {
+      const request: CreateWorkoutRequest = {
+        name: workoutName,
+        started_at: new Date().toISOString(),
+      };
       const response = await fetch("/api/workouts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: workoutName,
-          started_at: new Date().toISOString(),
-        }),
+        body: JSON.stringify(request),
       });
       if (!response.ok) {
         throw new Error(`Response.status: ${response.status}`);
@@ -294,7 +301,7 @@ function App() {
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                handleUpdateWorkoutSet();
+                void handleUpdateWorkoutSet();
               }}
             >
               <p>
