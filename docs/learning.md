@@ -5,19 +5,20 @@ Updated: 2026-12-15.
 ## Current progress
 
 - Milestone 1 editing/conflict recovery is complete.
-- Milestone 2 workout-create retries are complete across server and web, Go cleanup is done, migration 5 (`00005_tighten_schema_constraints.sql`) is written, `ownership_fixture.sql` builds explicit payloads, and `db_test.go` has `openTestPool`, `TestCreateWorkoutIdempotentRetryDB`, and `TestCreateWorkoutConflictAndOwnershipDB`. Remaining before splitting `main.go` and `App.tsx`: `TestUpdateWorkoutSetConflictDB` and a live Postgres test + migration 5 Up/Down run. Contracts and decisions are in `PLAN.md`.
+- Milestone 2 workout-create retries, Go cleanup, migration 5 (`00005_tighten_schema_constraints.sql`), `ownership_fixture.sql`, and all 3 DB tests in `services/api/cmd/server/db_test.go` (`TestCreateWorkoutIdempotentRetryDB`, `TestCreateWorkoutConflictAndOwnershipDB`, `TestUpdateWorkoutSetConflictDB`) are complete and verified against Postgres.
+- Next before Milestone 2 exercise library and blocks: split `services/api/cmd/server/main.go` (within `package main`) and split `apps/web/src/App.tsx`. Contracts and decisions are in `PLAN.md`.
 
-## Active exercise — Add set-update conflict DB test & verify against Postgres
+## Active exercise — Split `services/api/cmd/server/main.go` within `package main`
 
-Not started. In `services/api/cmd/server/db_test.go`, add `TestUpdateWorkoutSetConflictDB(t *testing.T)`:
-- Create a workout and a set (`201 Created`, revision 1).
-- Update the set with `expected_revision: 1` -> `200 OK`, `revision == 2`.
-- Update again with stale `expected_revision: 1` -> `409 Conflict`, and verify DB row keeps updated values/revision 2 and `change_log` stays at 3 events.
-- Run `goose` up/down/up on `gym_app_test` and `TEST_DATABASE_URL=... go -C services/api test -v -count=1 ./...`.
+In progress. Split `services/api/cmd/server/main.go` by resource while keeping everything in `package main` (no behavior changes):
+- `main.go`: `application`, `healthHandler`, and `main()` (DB pool, routes, server startup).
+- `workouts.go`: `Workout`, `CreateWorkoutRequest`, timestamp normalization, and workout handlers (`listWorkouts`, `getWorkout`, `createWorkout`).
+- `workout_sets.go`: `WorkoutSet`, set request structs + `validate()`, timestamp normalization, and set handlers (`listWorkoutSets`, `createWorkoutSet`, `updateWorkoutSet`).
+- Verify with `go -C services/api vet ./...` and `go -C services/api test -v -count=1 ./...` (and with `TEST_DATABASE_URL` when Postgres is up).
 
 ## Queued fix exercises
 
-1. Split `services/api/cmd/server/main.go` into multiple files within `package main` and split `apps/web/src/App.tsx` into smaller React components/hooks, then start Milestone 2 exercise library and blocks.
+1. Split `apps/web/src/App.tsx` into smaller React components/hooks, then start Milestone 2 exercise library and blocks.
 
 ## Essential constraints
 
@@ -28,9 +29,9 @@ Not started. In `services/api/cmd/server/db_test.go`, add `TestUpdateWorkoutSetC
 
 ## Latest verification
 
-- Code review: 2026-12-14, migration 5 (`00005_tighten_schema_constraints.sql`) reviewed; apply and test `up`/`down`/`up` with Goose when Postgres is running.
-- Actual checks: 2026-11-02, 19 handler/PostgreSQL requests passed (conflicts, ownership, normalization, edits, concurrency, counter/event preservation); migration 4 Up/Down verified. 2026-12-14, `vp check` (strict TS + type-aware lint) passes in `apps/web`. 2026-12-15, `go vet ./...` and `go test -v -count=1 ./...` pass in `services/api` (2 DB tests skip cleanly without `TEST_DATABASE_URL`).
-- User results: Goose applied migration 4; milestone 1 browser flows and WSL listing verified.
+- Code review: 2026-12-15, `TestUpdateWorkoutSetConflictDB` reviewed in `services/api/cmd/server/db_test.go`.
+- Actual checks: 2026-12-14, `vp check` passes in `apps/web`. 2026-12-15, `go vet ./...` and unit tests pass in `services/api` (3 DB tests skip cleanly without `TEST_DATABASE_URL`).
+- User results: 2026-12-15, migration 5 `up`/`down`/`up` on `gym_app_test` and `go test -v -count=1 ./...` with `TEST_DATABASE_URL` completed; earlier milestone 1 browser flows and WSL listing verified.
 
 ## Startup
 
