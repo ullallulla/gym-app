@@ -1,0 +1,309 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type Workout struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	Name      string    `json:"name"`
+	StartedAt time.Time `json:"started_at"`
+	CreatedAt time.Time `json:"created_at"`
+	Revision  int64     `json:"revision"`
+}
+
+type CreateWorkoutRequest struct {
+	Name      string    `json:"name"`
+	StartedAt time.Time `json:"started_at"`
+	ID        *string   `json:"id"`
+}
+
+func (app *application) listWorkouts(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	rows, err := app.pool.Query(ctx, `
+		SELECT id::text, user_id, name, started_at, created_at, revision
+		FROM workouts
+		WHERE user_id = $1
+		ORDER BY started_at DESC, id DESC
+		`, "local-dev")
+
+	if err != nil {
+		log.Printf("query workouts: %v", err)
+		http.Error(w, "Could not load workouts", http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+
+	workouts := make([]Workout, 0)
+
+	for rows.Next() {
+		var workout Workout
+		err := rows.Scan(
+			&workout.ID,
+			&workout.UserID,
+			&workout.Name,
+			&workout.StartedAt,
+			&workout.CreatedAt,
+			&workout.Revision,
+		)
+		if err != nil {
+			log.Printf("scan workout: %v", err)
+			http.Error(w, "Could not load workouts", http.StatusInternalServerError)
+			return
+		}
+
+		workout.normalizeTimestamps()
+
+		workouts = append(workouts, workout)
+	}
+
+	if err := rows.Err(); err != nil {
+		log.Printf("read workouts: %v", err)
+		http.Error(w, "Could not load workouts", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+
+	if err := json.NewEncoder(w).Encode(workouts); err != nil {
+		log.Printf("failed to write workouts response: %v", err)
+	}
+}
+
+func (app *application) getWorkout(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	id := r.PathValue("id")
+	var workoutID pgtype.UUID
+	var workout Workout
+
+	if err := workoutID.Scan(id); err != nil {
+		http.Error(w, "Invalid workout ID", http.StatusBadRequest)
+		return
+	}
+
+	query := `
+	SELECT id::text, user_id, name, started_at, created_at, revision
+	FROM workouts
+	WHERE user_id = $1 AND id = $2
+	`
+
+	err := app.pool.QueryRow(ctx, query, "local-dev", workoutID).Scan(
+		&workout.ID,
+		&workout.UserID,
+		&workout.Name,
+		&workout.StartedAt,
+		&workout.CreatedAt,
+		&workout.Revision,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, "Workout not found", http.StatusNotFound)
+		return
+	}
+
+	if err != nil {
+		log.Printf("failed to load workout: %v", err)
+		http.Error(w, "Could not load workout", http.StatusInternalServerError)
+		return
+	}
+
+	workout.normalizeTimestamps()
+
+	w.Header().Set("Content-Type", "application/json")
+
+	if err := json.NewEncoder(w).Encode(workout); err != nil {
+		log.Printf("failed to write workout response: %v", err)
+	}
+}
+
+func (app *application) createWorkout(w http.ResponseWriter, r *http.Request) {
+	var request CreateWorkoutRequest
+	var extra any
+	var workoutID pgtype.UUID
+
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024*1024))
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&request); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if err := decoder.Decode(&extra); err != io.EOF {
+		http.Error(w, "Request body must contain a single JSON value", http.StatusBadRequest)
+		return
+	}
+
+	request.Name = strings.TrimSpace(request.Name)
+	request.StartedAt = normalizeWorkoutStart(request.StartedAt)
+
+	if request.Name == "" {
+		http.Error(w, "Workout name is required", http.StatusBadRequest)
+		return
+	}
+
+	if request.StartedAt.IsZero() {
+		http.Error(w, "Workout start time is required", http.StatusBadRequest)
+		return
+	}
+
+	if request.ID != nil {
+		if err := workoutID.Scan(*request.ID); err != nil {
+			http.Error(w, "Invalid workout ID", http.StatusBadRequest)
+			return
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	tx, err := app.pool.Begin(ctx)
+
+	if err != nil {
+		log.Printf("begin workout transaction: %v", err)
+		http.Error(w, "Could not create workout", http.StatusInternalServerError)
+		return
+	}
+
+	defer tx.Rollback(ctx)
+
+	userID := "local-dev"
+	var sequence int64
+
+	query := `INSERT INTO user_change_counters (user_id, last_sequence)
+	VALUES ($1, 1)
+	ON CONFLICT (user_id)
+	DO UPDATE SET last_sequence = user_change_counters.last_sequence + 1
+	RETURNING last_sequence`
+
+	if err := tx.QueryRow(ctx, query, userID).Scan(&sequence); err != nil {
+		log.Printf("allocate workout change sequence: %v", err)
+		http.Error(w, "Could not create workout", http.StatusInternalServerError)
+		return
+	}
+
+	var workout Workout
+	workoutQuery := `INSERT INTO workouts (user_id, name, started_at, original_name, original_started_at, id)
+	VALUES ($1, $2, $3, $2, $3, COALESCE($4::UUID, gen_random_uuid()))
+	ON CONFLICT (id) DO NOTHING
+	RETURNING id::text, user_id, name, started_at, created_at, revision`
+
+	err = tx.QueryRow(ctx, workoutQuery, userID, request.Name, request.StartedAt, workoutID).Scan(
+		&workout.ID,
+		&workout.UserID,
+		&workout.Name,
+		&workout.StartedAt,
+		&workout.CreatedAt,
+		&workout.Revision,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		var originalName pgtype.Text
+		var originalStartedAt pgtype.Timestamptz
+
+		lookupQuery := `SELECT
+		    id::text, user_id, name, started_at, created_at, revision,
+		    original_name, original_started_at
+			FROM workouts
+			WHERE user_id = $1 AND id = $2`
+		lookupErr := tx.QueryRow(ctx, lookupQuery, userID, workoutID).Scan(
+			&workout.ID,
+			&workout.UserID,
+			&workout.Name,
+			&workout.StartedAt,
+			&workout.CreatedAt,
+			&workout.Revision,
+			&originalName,
+			&originalStartedAt,
+		)
+		if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
+			log.Printf("lookup existing workout: %v", lookupErr)
+			http.Error(w, "Could not create workout", http.StatusInternalServerError)
+			return
+		}
+
+		if lookupErr == nil && originalName.Valid &&
+			originalStartedAt.Valid && originalName.String == request.Name &&
+			originalStartedAt.Time.Equal(request.StartedAt) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			workout.normalizeTimestamps()
+			if err := json.NewEncoder(w).Encode(workout); err != nil {
+				log.Printf("write workout retry response: %v", err)
+			}
+			return
+		}
+		http.Error(w, "Workout ID conflicts with this request", http.StatusConflict)
+		return
+	}
+
+	if err != nil {
+		log.Printf("allocate workout: %v", err)
+		http.Error(w, "Could not create workout", http.StatusInternalServerError)
+		return
+	}
+
+	workout.normalizeTimestamps()
+
+	payload, err := json.Marshal(workout)
+	if err != nil {
+		log.Printf("serialize workout: %v", err)
+		http.Error(w, "Could not create workout", http.StatusInternalServerError)
+		return
+	}
+
+	changeQuery := `INSERT INTO change_log
+	(user_id, sequence, entity_type, entity_id, operation, revision, payload)
+	VALUES ($1, $2, 'workout', $3, 'create', $4, $5)`
+
+	if _, err := tx.Exec(
+		ctx,
+		changeQuery,
+		userID,
+		sequence,
+		workout.ID,
+		workout.Revision,
+		payload,
+	); err != nil {
+		log.Printf("inserting change log event: %v", err)
+		http.Error(w, "Could not create workout", http.StatusInternalServerError)
+		return
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		log.Printf("commit database changes: %v", err)
+		http.Error(w, "Could not create workout", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+
+	if err := json.NewEncoder(w).Encode(workout); err != nil {
+		log.Printf("failed to write workout request response: %v", err)
+	}
+}
+
+func normalizeWorkoutStart(t time.Time) time.Time {
+	return t.UTC().Truncate(time.Microsecond)
+}
+
+func (w *Workout) normalizeTimestamps() {
+	w.StartedAt = w.StartedAt.UTC()
+	w.CreatedAt = w.CreatedAt.UTC()
+}
