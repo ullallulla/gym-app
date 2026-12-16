@@ -5,34 +5,33 @@ Updated: 2026-12-16.
 ## Current progress
 
 - Milestone 1 editing/conflict recovery is complete.
-- Milestone 2 workout-create retries, migration 5 (`00005_tighten_schema_constraints.sql`), `ownership_fixture.sql`, all 3 DB tests in `services/api/cmd/server/db_test.go`, the Go `package main` split (`main.go`, `workouts.go`, `workout_sets.go`), and the `apps/web/src/App.tsx` split (`api.ts`, `workouts.ts`, `CreateWorkoutForm.tsx`, `useWorkoutDetail.ts`, `WorkoutDetail.tsx`) are complete.
-- Ready to begin Milestone 2 exercise library and blocks. Contracts are in `PLAN.md`.
+- Milestone 2 completed: workout-create retries, migrations 5–6 (`00006_add_exercises_and_processed_operations.sql`), `ownership_fixture.sql`, DB tests in `services/api/cmd/server/db_test.go`, Go `package main` split, React `App.tsx` split, and Milestone 2 schema design (`PLAN.md`).
 
-## Active exercise — Finalize Milestone 2 schema decisions before migration 6
+## Active exercise — Write migration 7 (`00007_add_workout_exercises.sql`)
 
-Not started. Settle the 4 open decisions flagged in `PLAN.md` and record them there before writing migration 6:
-1. Retry mechanism for custom exercises, blocks, and sets (`processed_operations` keyed by `(user_id, operation_id)` vs alternatives).
-2. Custom exercise name uniqueness (duplicates / matching preset names allowed or rejected).
-3. Deleted set position reuse (`max(position) + 1` vs persistent counter).
-4. Block reorder event operation (`reorder` vs workout `update`) and revision (`workouts.revision` vs `block_order_revision`).
+Not started. Create `services/api/migrations/00007_add_workout_exercises.sql` (`-- +goose Up` / `-- +goose Down`):
+- Create `workout_exercises` (`id`, `user_id`, `workout_id`, nullable `preset_exercise_id`/`custom_exercise_id` with exactly-one check, `position > 0`, `revision > 0`, `created_at`), `UNIQUE (user_id, id)`, owner-scoped FKs to `workouts` and `custom_exercises`, FK to `preset_exercises`, and index `(user_id, workout_id, position, id)`.
+- Alter `workout_sets`: add `workout_exercise_id`, `position > 0`, `completed_at`; make `reps`/`weight_kg` nullable with `completed_at IS NULL OR (reps IS NOT NULL AND weight_kg IS NOT NULL)`.
+- Migrate legacy `workout_sets`: one `custom_exercises` row per `(user_id, lower(btrim(exercise_name)))` (earliest spelling), one `workout_exercises` block per contiguous exact-name run ordered by `(created_at, id)`, and backfill `workout_exercise_id`, per-block `position`, `completed_at = created_at`.
+- Set `NOT NULL` + owner-scoped FK `(user_id, workout_exercise_id)`, add `(user_id, workout_exercise_id, position, id)` index, drop legacy `workout_id` and `exercise_name`.
+- Verify `goose up`/`down`/`up` + legacy backfill on `gym_app_test`.
 
 ## Queued next steps
 
-1. Write and test migration 6 (`preset_exercises`, `custom_exercises`, `workout_exercises`, `workout_sets` migration, and retry table if chosen).
-2. Implement exercise library + block endpoints and UI, then nullable/completion fields, prefilling, and block reordering.
+1. Update Go API + DB tests for exercises, blocks, sets, and block reordering.
+2. Update web UI for exercise chooser, blocks, completion checkmarks, prefilling, and reordering.
 
 ## Essential constraints
 
-- Ownership is server-selected (`local-dev` until authentication).
-- Allocate the per-user counter before entity lookup/writes; counter, entity, and event share one transaction. Retries/conflicts roll back provisional allocation.
-- Enforce expected revisions; preserve the current weight representation.
-- Keep reviews brief; broader database checks belong at completed feature boundaries.
+- Server-selected ownership (`local-dev` until auth); allocate per-user counter before writes in one transaction (rollback on retry/conflict).
+- Enforce expected revisions; preserve current weight representation.
+- Keep reviews brief; broader DB checks belong at completed feature boundaries.
 
 ## Latest verification
 
-- Code review: 2026-12-16, reviewed Go `package main` split and full `apps/web/src/App.tsx` split (`api.ts`, `workouts.ts`, `CreateWorkoutForm.tsx`, `useWorkoutDetail.ts`, `WorkoutDetail.tsx`).
-- Actual checks: 2026-12-16, `gofmt -l`, `go -C services/api vet ./...`, Go unit tests (3 DB tests skip without `TEST_DATABASE_URL`), and `vp check` in `apps/web` pass.
-- User results: 2026-12-15, migration 5 `up`/`down`/`up` on `gym_app_test` and `go test -v -count=1 ./...` with `TEST_DATABASE_URL` passed.
+- Code review: 2026-12-16, `00006_add_exercises_and_processed_operations.sql`.
+- Actual checks: 2026-12-16, `gofmt -l`, `go -C services/api vet ./...`, Go unit tests, `vp check` pass.
+- User results: 2026-12-16, migration 6 `up`/`down`/`up` and `go -C services/api test -v -count=1 ./...` on `gym_app_test` passed.
 
 ## Startup
 
