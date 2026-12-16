@@ -4,36 +4,17 @@ import {
   createWorkoutSet,
   updateWorkoutSet,
   type WorkoutSet,
-  ApiError,
-  toApiError,
 } from "./workoutSets";
-
-type Workout = {
-  id: string;
-  user_id: string;
-  name: string;
-  started_at: string;
-  created_at: string;
-  revision: number;
-};
-
-type CreateWorkoutRequest = {
-  id?: string;
-  name: string;
-  started_at: string;
-};
-
-function generateUuid(): string {
-  if (typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
+import {
+  checkApiHealth,
+  createWorkout,
+  fetchWorkout,
+  fetchWorkouts,
+  generateUuid,
+  type CreateWorkoutRequest,
+  type Workout,
+} from "./workouts";
+import { ApiError } from "./api";
 
 function App() {
   const [apiStatus, setApiStatus] = useState("Not checked");
@@ -62,15 +43,10 @@ function App() {
   const [pendingCreate, setPendingCreate] = useState<CreateWorkoutRequest | null>(null);
 
   async function checkApi() {
-    const url = "/api/health";
     setApiStatus("Checking...");
     try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw await toApiError(response);
-      }
-      const result = await response.json();
-      setApiStatus(result.status);
+      const status = await checkApiHealth();
+      setApiStatus(status);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
       setApiStatus(`Error: ${message}`);
@@ -78,8 +54,6 @@ function App() {
   }
 
   async function loadWorkout(id: string) {
-    const url = `/api/workouts/${id}`;
-
     if (isLoadingDetail || isCreatingSet || isUpdatingSet || isReloadingSet) {
       return;
     }
@@ -97,13 +71,9 @@ function App() {
     setHasSetConflict(false);
 
     try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw await toApiError(response);
-      }
-      const result: Workout = await response.json();
+      const workout = await fetchWorkout(id);
       const sets = await fetchWorkoutSets(id);
-      setSelectedWorkout(result);
+      setSelectedWorkout(workout);
       setDetailStatus("Loaded");
       setWorkoutSets(sets);
     } catch (error) {
@@ -115,15 +85,10 @@ function App() {
   }
 
   async function loadWorkouts() {
-    const url = "/api/workouts";
     setWorkoutStatus("Loading...");
     try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw await toApiError(response);
-      }
-      const result: Workout[] = await response.json();
-      setWorkouts(result);
+      const workouts = await fetchWorkouts();
+      setWorkouts(workouts);
       setWorkoutStatus("Loaded");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
@@ -131,7 +96,7 @@ function App() {
     }
   }
 
-  async function createWorkout() {
+  async function handleCreateWorkout() {
     if (isCreating || workoutName.trim() === "") return;
     setIsCreating(true);
     setCreateStatus("Creating...");
@@ -142,15 +107,7 @@ function App() {
         started_at: new Date().toISOString(),
       };
       setPendingCreate(request);
-      const response = await fetch("/api/workouts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(request),
-      });
-      if (!response.ok) {
-        throw await toApiError(response);
-      }
-      const workout: Workout = await response.json();
+      const workout = await createWorkout(request);
       setPendingCreate(null);
       setWorkoutName("");
       setCreateStatus(`Created ${workout.name}`);
@@ -441,7 +398,7 @@ function App() {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void createWorkout();
+          void handleCreateWorkout();
         }}
       >
         <input

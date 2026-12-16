@@ -1,3 +1,5 @@
+import { toApiError } from "./api";
+
 export type WorkoutSet = {
   id: string;
   user_id: string;
@@ -18,19 +20,6 @@ export type CreateWorkoutSetRequest = {
 export type UpdateWorkoutSetRequest = CreateWorkoutSetRequest & {
   expected_revision: number;
 };
-
-export class ApiError extends Error {
-  status: number;
-  constructor(status: number, message?: string) {
-    super(message || `Response status: ${status}`);
-    this.status = status;
-  }
-}
-
-export async function toApiError(response: Response): Promise<ApiError> {
-  const message = (await response.text()).trim();
-  return new ApiError(response.status, message);
-}
 
 export async function fetchWorkoutSets(workoutId: string): Promise<WorkoutSet[]> {
   const url = `/api/workouts/${workoutId}/sets`;

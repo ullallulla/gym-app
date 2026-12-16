@@ -10,8 +10,7 @@ Updated: 2026-12-16.
 
 ## Active exercise — Split `apps/web/src/App.tsx`
 
-Not started. Split `apps/web/src/App.tsx` into smaller modules with no behavior changes:
-- `apps/web/src/workouts.ts`: `Workout`, `CreateWorkoutRequest`, `generateUuid`, and API helpers (`checkApiHealth`, `fetchWorkouts`, `fetchWorkout`, `createWorkout`), mirroring `workoutSets.ts`.
+In progress (`api.ts` and `workouts.ts` extracted and verified). Remaining with no behavior changes:
 - `apps/web/src/CreateWorkoutForm.tsx`: workout-create form state (`workoutName`, `pendingCreate`, `isCreating`, `createStatus`) with an `onCreated` callback.
 - `apps/web/src/useWorkoutDetail.ts` + `apps/web/src/WorkoutDetail.tsx`: selected workout/sets loading, add-set, edit-set, and 409 conflict-reload state and UI (preserving busy guards so switching workouts stays disabled during set saves/reloads).
 - Verify with `vp check` in `apps/web`.
@@ -29,8 +28,8 @@ Not started. Split `apps/web/src/App.tsx` into smaller modules with no behavior 
 
 ## Latest verification
 
-- Code review: 2026-12-16, reviewed `services/api/cmd/server/{main,workouts,workout_sets}.go` split.
-- Actual checks: 2026-12-16, `gofmt -l`, `go -C services/api vet ./...`, and Go unit tests pass (3 DB tests skip cleanly without `TEST_DATABASE_URL`). 2026-12-14, `vp check` passes in `apps/web`.
+- Code review: 2026-12-16, reviewed Go `package main` split and `apps/web/src/{api,workouts}.ts` extraction.
+- Actual checks: 2026-12-16, `gofmt -l`, `go -C services/api vet ./...`, Go unit tests (3 DB tests skip without `TEST_DATABASE_URL`), and `vp check` in `apps/web` pass.
 - User results: 2026-12-15, migration 5 `up`/`down`/`up` on `gym_app_test` and `go test -v -count=1 ./...` with `TEST_DATABASE_URL` passed.
 
 ## Startup
