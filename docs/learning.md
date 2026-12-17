@@ -1,18 +1,16 @@
 # Learning checkpoint
 
-Updated: 2026-12-16.
+Updated: 2026-12-17.
 
 ## Current progress
 
 - Milestone 1 editing/conflict recovery is complete.
-- Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, DB tests in `services/api/cmd/server/db_test.go`, Go `package main` split, React `App.tsx` split, and Milestone 2 schema design (`PLAN.md`).
+- Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, DB tests in `services/api/cmd/server/db_test.go`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `GET /api/exercises`, `processed_operations` helpers (`operations.go`), and `POST /api/custom-exercises` (`exercises.go`, `main.go`).
 
-## Active exercise — Go exercise library API (`services/api/cmd/server/exercises.go`)
+## Active exercise — Go exercise library API (`services/api/cmd/server/`)
 
-Not started. Build `services/api/cmd/server/exercises.go` (wired in `main.go`) in small steps:
-- **Start here — `GET /api/exercises`**: return `{ presets, custom }` (`PresetExercise` + active `CustomExercise` rows where `archived_at IS NULL`), ordered by `lower(btrim(name)), id`.
-- **`POST /api/custom-exercises`**: create with optional client UUID `id`, reusable `processed_operations` retry helper (`request_hash`), active-name conflict (409), and `change_log` event (`entity_type = 'custom_exercise'`).
-- **`PUT /api/custom-exercises/{id}`**: rename an active custom exercise with `expected_revision` (409 on stale revision or duplicate active name) + `update` change-log event.
+Build the remaining exercise library endpoint and tests:
+- **Start here — `PUT /api/custom-exercises/{id}`** (wired in `main.go`): rename an active custom exercise (`archived_at IS NULL`) with `expected_revision` (404 if missing/archived/wrong owner, 409 on stale revision or duplicate active name) + `update` change-log event.
 - Add unit + DB tests in `db_test.go` (add `workout_exercises`, `custom_exercises`, `processed_operations` to `openTestPool` `TRUNCATE`).
 
 ## Queued next steps
@@ -28,8 +26,8 @@ Not started. Build `services/api/cmd/server/exercises.go` (wired in `main.go`) i
 
 ## Latest verification
 
-- Code review: 2026-12-16, `00007_add_workout_exercises.sql`.
-- Actual checks: 2026-12-16, `gofmt -l`, `go -C services/api vet ./...`, Go unit tests, `vp check` pass (pre-migration 7).
+- Code review: 2026-12-17, `POST /api/custom-exercises` (`exercises.go`).
+- Actual checks: 2026-12-17, `gofmt -l`, `go -C services/api vet ./...`, and Go unit tests pass.
 - User results: 2026-12-16, migration 7 `up`/`down`/`up` and 4-set legacy backfill verification on `gym_app_test` passed.
 
 ## Startup
