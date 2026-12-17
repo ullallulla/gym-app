@@ -515,3 +515,180 @@ func TestUpdateWorkoutSetRejectsInvalidInput(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateCustomExerciseRejectsInvalidInput(t *testing.T) {
+	type testCase struct {
+		name     string
+		body     string
+		wantBody string
+	}
+
+	tests := []testCase{
+		{
+			name:     "blank name",
+			body:     `{"name": "   "}`,
+			wantBody: "Exercise name is required\n",
+		},
+		{
+			name:     "oversized body",
+			body:     `{"name":"` + strings.Repeat("x", 1024*1024) + `"}`,
+			wantBody: "Invalid request body\n",
+		},
+		{
+			name:     "malformed JSON",
+			body:     `{"name":`,
+			wantBody: "Invalid request body\n",
+		},
+		{
+			name:     "unknown fields",
+			body:     `{"name":"Bench press", "extra": true}`,
+			wantBody: "Invalid request body\n",
+		},
+		{
+			name:     "blank ID",
+			body:     `{"name":"Bench press", "id":""}`,
+			wantBody: "Invalid exercise ID\n",
+		},
+		{
+			name:     "invalid ID",
+			body:     `{"name":"Bench press", "id":"not-a-uuid"}`,
+			wantBody: "Invalid exercise ID\n",
+		},
+		{
+			name:     "extra JSON value",
+			body:     `{"name":"Bench press"} {}`,
+			wantBody: "Request body must contain a single JSON value\n",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := &application{}
+
+			request := httptest.NewRequest(
+				http.MethodPost,
+				"/api/custom-exercises",
+				strings.NewReader(tc.body),
+			)
+			recorder := httptest.NewRecorder()
+
+			app.createCustomExercise(recorder, request)
+
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf(
+					"status = %d, want %d",
+					recorder.Code,
+					http.StatusBadRequest,
+				)
+			}
+
+			if recorder.Body.String() != tc.wantBody {
+				t.Fatalf(
+					"body = %q, want %q",
+					recorder.Body.String(),
+					tc.wantBody,
+				)
+			}
+		})
+	}
+}
+
+func TestUpdateCustomExerciseRejectsInvalidInput(t *testing.T) {
+	type testCase struct {
+		name     string
+		id       string
+		body     string
+		wantBody string
+	}
+
+	tests := []testCase{
+		{
+			name:     "invalid exercise ID",
+			id:       "not-a-uuid",
+			body:     `{"name": "Bench press", "expected_revision": 1}`,
+			wantBody: "Invalid exercise ID\n",
+		},
+		{
+			name:     "malformatted JSON",
+			id:       "00000000-0000-0000-0000-000000000001",
+			body:     `{"name":`,
+			wantBody: "Invalid request body\n",
+		},
+		{
+			name:     "unknown field",
+			id:       "00000000-0000-0000-0000-000000000001",
+			body:     `{"name": "Bench press", "expected_revision": 1, "extra": true}`,
+			wantBody: "Invalid request body\n",
+		},
+		{
+			name:     "oversized body",
+			id:       "00000000-0000-0000-0000-000000000001",
+			body:     `{"name":"` + strings.Repeat("x", 1024*1024) + `", "expected_revision": 1}`,
+			wantBody: "Invalid request body\n",
+		},
+		{
+			name:     "extra JSON value",
+			id:       "00000000-0000-0000-0000-000000000001",
+			body:     `{"name": "Bench press", "expected_revision": 1} {}`,
+			wantBody: "Request body must contain a single JSON value\n",
+		},
+		{
+			name:     "blank name",
+			id:       "00000000-0000-0000-0000-000000000001",
+			body:     `{"name": "  ", "expected_revision": 1}`,
+			wantBody: "Exercise name is required\n",
+		},
+		{
+			name:     "blank revision",
+			id:       "00000000-0000-0000-0000-000000000001",
+			body:     `{"name": "Bench press"}`,
+			wantBody: "expected revision must be greater than 0\n",
+		},
+		{
+			name:     "zero revision",
+			id:       "00000000-0000-0000-0000-000000000001",
+			body:     `{"name": "Bench press", "expected_revision": 0}`,
+			wantBody: "expected revision must be greater than 0\n",
+		},
+		{
+			name:     "negative revision",
+			id:       "00000000-0000-0000-0000-000000000001",
+			body:     `{"name": "Bench press", "expected_revision": -1}`,
+			wantBody: "expected revision must be greater than 0\n",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := &application{}
+
+			request := httptest.NewRequest(
+				http.MethodPut,
+				"/api/custom-exercises/"+tc.id,
+				strings.NewReader(tc.body),
+			)
+
+			request.SetPathValue("id", tc.id)
+
+			recorder := httptest.NewRecorder()
+
+			app.updateCustomExercise(recorder, request)
+
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf(
+					"status = %d, want %d",
+					recorder.Code,
+					http.StatusBadRequest,
+				)
+			}
+
+			if recorder.Body.String() != tc.wantBody {
+				t.Fatalf(
+					"body = %q, want %q",
+					recorder.Body.String(),
+					tc.wantBody,
+				)
+			}
+		})
+	}
+
+}
