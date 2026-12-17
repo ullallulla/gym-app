@@ -33,7 +33,7 @@ func openTestPool(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("ping test database: %v", err)
 	}
 
-	if _, err := pool.Exec(ctx, "TRUNCATE change_log, workout_sets, workouts, user_change_counters"); err != nil {
+	if _, err := pool.Exec(ctx, "TRUNCATE change_log, workout_sets, workouts, user_change_counters, workout_exercises, custom_exercises, processed_operations"); err != nil {
 		t.Fatalf("reset test database: %v", err)
 	}
 
@@ -296,4 +296,187 @@ func TestUpdateWorkoutSetConflictDB(t *testing.T) {
 		t.Fatalf("change_log count %v, last sequence count %v, want 3, 3", eventCount, lastSequence)
 	}
 
+}
+
+func TestListExercisesDB(t *testing.T) {
+	pool := openTestPool(t)
+	app := application{pool: pool}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO custom_exercises (user_id, name, archived_at) VALUES
+			('local-dev', 'Zottman curl', NULL),
+			('local-dev', 'cable fly', NULL),
+			('local-dev', 'Old exercise', now()),
+			('other-user', 'Private exercise', NULL)
+	`); err != nil {
+		t.Fatalf("seed custom exercises: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/exercises", nil)
+	app.listExercises(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	var response ExerciseLibraryResponse
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode exercises response: %v", err)
+	}
+
+	if len(response.Presets) == 0 {
+		t.Fatalf("got 0 presets, want seeded presets")
+	}
+
+	if len(response.Custom) != 2 {
+		t.Fatalf("got %d custom exercises, want 2: %+v", len(response.Custom), response.Custom)
+	}
+
+	if response.Custom[0].Name != "cable fly" || response.Custom[1].Name != "Zottman curl" {
+		t.Fatalf("got custom order [%q, %q], want [%q, %q]", response.Custom[0].Name, response.Custom[1].Name, "cable fly", "Zottman curl")
+	}
+}
+
+func TestCreateCustomExerciseDB(t *testing.T) {
+	pool := openTestPool(t)
+	app := &application{pool: pool}
+
+	exerciseID := "11111111-1111-4111-8111-111111111111"
+	body := `{"name":"Cable fly", "id":"` + exerciseID + `"}`
+
+	rec1 := httptest.NewRecorder()
+	req1 := httptest.NewRequest(http.MethodPost, "/api/custom-exercises", strings.NewReader(body))
+	app.createCustomExercise(rec1, req1)
+
+	if rec1.Code != http.StatusCreated {
+		t.Fatalf("first status = %d, want %d (body: %s)", rec1.Code, http.StatusCreated, rec1.Body.String())
+	}
+
+	var custom CustomExercise
+	if err := json.NewDecoder(rec1.Body).Decode(&custom); err != nil {
+		t.Fatalf("decode custom response: %v", err)
+	}
+
+	if custom.ID != exerciseID || custom.Name != "Cable fly" || custom.Revision != 1 {
+		t.Fatalf(
+			"created = (%s, %q, rev %d), want (%s, %q, rev 1)",
+			custom.ID, custom.Name, custom.Revision,
+			exerciseID, "Cable fly",
+		)
+	}
+	body2 := `{"name":"  Cable fly", "id":"` + exerciseID + `"}`
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodPost, "/api/custom-exercises", strings.NewReader(body2))
+	app.createCustomExercise(rec2, req2)
+
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("first status = %d, want %d (body: %s)", rec2.Code, http.StatusOK, rec2.Body.String())
+	}
+
+	var retry CustomExercise
+	if err := json.NewDecoder(rec2.Body).Decode(&retry); err != nil {
+		t.Fatalf("decode custom response: %v", err)
+	}
+
+	if retry.ID != custom.ID || retry.Name != custom.Name || retry.Revision != custom.Revision {
+		t.Fatalf("retried = (%s, %q, rev %d), want (%s, %q, rev %d)",
+			retry.ID, retry.Name, retry.Revision,
+			custom.ID, custom.Name, custom.Revision,
+		)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var exerciseCount, opCount, eventCount int
+	var lastSequence int64
+
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM custom_exercises").Scan(&exerciseCount); err != nil {
+		t.Fatalf("count custom_exercises: %v", err)
+	}
+
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM processed_operations").Scan(&opCount); err != nil {
+		t.Fatalf("count processed_operations: %v", err)
+	}
+
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM change_log").Scan(&eventCount); err != nil {
+		t.Fatalf("count change_log: %v", err)
+	}
+
+	if err := pool.QueryRow(ctx, "SELECT last_sequence FROM user_change_counters WHERE user_id = $1", "local-dev").Scan(&lastSequence); err != nil {
+		t.Fatalf("read counter: %v", err)
+	}
+
+	if exerciseCount != 1 || opCount != 1 || eventCount != 1 || lastSequence != 1 {
+		t.Fatalf("got exercises=%d ops=%d events=%d last_sequence=%d, want 1, 1, 1, 1",
+			exerciseCount, opCount, eventCount, lastSequence,
+		)
+	}
+
+	body3 := `{"name":"Incline fly", "id":"` + exerciseID + `"}`
+
+	rec3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest(http.MethodPost, "/api/custom-exercises", strings.NewReader(body3))
+	app.createCustomExercise(rec3, req3)
+
+	if rec3.Code != http.StatusConflict {
+		t.Fatalf("payload conflict status = %d, want %d (body: %s)", rec3.Code, http.StatusConflict, rec3.Body.String())
+	}
+
+	wantIDConflict := "Exercise ID conflicts with this request\n"
+	if rec3.Body.String() != wantIDConflict {
+		t.Fatalf("payload conflict body = %q, want %q", rec3.Body.String(), wantIDConflict)
+	}
+
+	body4 := `{"name":"  cable FLY  "}`
+
+	rec4 := httptest.NewRecorder()
+	req4 := httptest.NewRequest(http.MethodPost, "/api/custom-exercises", strings.NewReader(body4))
+	app.createCustomExercise(rec4, req4)
+
+	if rec4.Code != http.StatusConflict {
+		t.Fatalf("duplicate name conflict status = %d, want %d (body: %s)", rec4.Code, http.StatusConflict, rec4.Body.String())
+	}
+	wantExerciseConflict := "An active custom exercise with this name already exists\n"
+	if rec4.Body.String() != wantExerciseConflict {
+		t.Fatalf("duplicate name conflict body = %q, want %q", rec4.Body.String(), wantExerciseConflict)
+	}
+
+	otherID := "66666666-6666-4666-8666-666666666666"
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO custom_exercises (id, user_id, name) VALUES ($1, $2, $3)`,
+		otherID, "other-user", "Private curl",
+	); err != nil {
+		t.Fatalf("insert other user's custom exercise: %v", err)
+	}
+
+	otherBody := `{"id":"` + otherID + `","name":"Private curl"}`
+	rec5 := httptest.NewRecorder()
+	req5 := httptest.NewRequest(http.MethodPost, "/api/custom-exercises", strings.NewReader(otherBody))
+	app.createCustomExercise(rec5, req5)
+
+	if rec5.Code != http.StatusConflict {
+		t.Fatalf("ownership conflict status = %d, want %d (body: %s)", rec5.Code, http.StatusConflict, rec5.Body.String())
+	}
+	if rec5.Body.String() != wantIDConflict {
+		t.Fatalf("ownership conflict body = %q, want %q", rec5.Body.String(), wantIDConflict)
+	}
+
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM processed_operations").Scan(&opCount); err != nil {
+		t.Fatalf("count processed_operations: %v", err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM change_log").Scan(&eventCount); err != nil {
+		t.Fatalf("count change_log: %v", err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT last_sequence FROM user_change_counters WHERE user_id = $1", "local-dev").Scan(&lastSequence); err != nil {
+		t.Fatalf("read counter: %v", err)
+	}
+
+	if opCount != 1 || eventCount != 1 || lastSequence != 1 {
+		t.Fatalf("after conflicts got ops=%d events=%d last_sequence=%d, want 1, 1, 1", opCount, eventCount, lastSequence)
+	}
 }
