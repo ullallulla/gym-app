@@ -480,3 +480,196 @@ func TestCreateCustomExerciseDB(t *testing.T) {
 		t.Fatalf("after conflicts got ops=%d events=%d last_sequence=%d, want 1, 1, 1", opCount, eventCount, lastSequence)
 	}
 }
+
+func TestUpdateCustomExerciseDB(t *testing.T) {
+	pool := openTestPool(t)
+	app := application{pool: pool}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	exerciseID := "11111111-1111-4111-8111-111111111111"
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO custom_exercises (name, id, user_id)
+		VALUES ($1, $2, $3)`, "Cable fly", exerciseID, "local-dev",
+	); err != nil {
+		t.Fatalf("insert custom exercise: %v", err)
+	}
+	body1 := `{"name":"  Incline cable fly  ", "expected_revision":1}`
+	rec1 := httptest.NewRecorder()
+	req1 := httptest.NewRequest(http.MethodPut, "/api/custom-exercises/"+exerciseID, strings.NewReader(body1))
+	req1.SetPathValue("id", exerciseID)
+
+	app.updateCustomExercise(rec1, req1)
+
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("update status = %d, want %d (body: %s)", rec1.Code, http.StatusOK, rec1.Body.String())
+	}
+
+	var customExercise CustomExercise
+	if err := json.NewDecoder(rec1.Body).Decode(&customExercise); err != nil {
+		t.Fatalf("decode custom exercise response: %v", err)
+	}
+
+	if customExercise.Name != "Incline cable fly" || customExercise.Revision != 2 || customExercise.ID != exerciseID {
+		t.Fatalf("update custom exercise failed, got name %q, revision: %d, id: %q, want %q, %d, %q", customExercise.Name, customExercise.Revision, customExercise.ID, "Incline cable fly", 2, exerciseID)
+	}
+	var eventCount int
+	var lastSequence, eventRevision int64
+	var entityType, entityID, operation string
+
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM change_log").Scan(&eventCount); err != nil {
+		t.Fatalf("count change_log: %v", err)
+	}
+
+	if err := pool.QueryRow(
+		ctx,
+		"SELECT entity_type, entity_id::text, operation, revision FROM change_log WHERE user_id = $1 AND sequence = 1",
+		"local-dev",
+	).Scan(&entityType, &entityID, &operation, &eventRevision); err != nil {
+		t.Fatalf("read change_log event: %v", err)
+	}
+
+	if err := pool.QueryRow(
+		ctx,
+		"SELECT last_sequence FROM user_change_counters WHERE user_id = $1",
+		"local-dev",
+	).Scan(&lastSequence); err != nil {
+		t.Fatalf("read counter: %v", err)
+	}
+
+	if eventCount != 1 || lastSequence != 1 {
+		t.Fatalf("got events=%d last_sequence=%d, want 1, 1", eventCount, lastSequence)
+	}
+
+	if entityType != "custom_exercise" || entityID != exerciseID || operation != "update" || eventRevision != 2 {
+		t.Fatalf(
+			"change_log event = (%q, %s, %q, rev %d), want (%q, %s, %q, rev 2)",
+			entityType, entityID, operation, eventRevision,
+			"custom_exercise", exerciseID, "update",
+		)
+	}
+
+	body2 := `{"name":"Decline cable fly", "expected_revision":1}`
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodPut, "/api/custom-exercises/"+exerciseID, strings.NewReader(body2))
+	req2.SetPathValue("id", exerciseID)
+
+	app.updateCustomExercise(rec2, req2)
+
+	if rec2.Code != http.StatusConflict {
+		t.Fatalf("update status = %d, want %d (body: %s)", rec2.Code, http.StatusConflict, rec2.Body.String())
+	}
+	staleBody := "Custom exercise has changed; reload and try again\n"
+	if rec2.Body.String() != staleBody {
+		t.Fatalf("got body %q, want %q", rec2.Body.String(), staleBody)
+	}
+
+	exID := "22222222-2222-4222-8222-222222222222"
+	if _, err := pool.Exec(ctx, `INSERT INTO custom_exercises (name, id, user_id)
+	VALUES ($1, $2, $3)`, "Cable row", exID, "local-dev"); err != nil {
+		t.Fatalf("insert custom exercise: %v", err)
+	}
+
+	body3 := `{"name":"  cable ROW  ", "expected_revision":2}`
+	rec3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest(http.MethodPut, "/api/custom-exercises/"+exerciseID, strings.NewReader(body3))
+	req3.SetPathValue("id", exerciseID)
+
+	app.updateCustomExercise(rec3, req3)
+
+	if rec3.Code != http.StatusConflict {
+		t.Fatalf("update status = %d, want %d (body: %s)", rec3.Code, http.StatusConflict, rec3.Body.String())
+	}
+
+	dubBody := "An active custom exercise with this name already exists\n"
+	if rec3.Body.String() != dubBody {
+		t.Fatalf("got body %q, want %q", rec3.Body.String(), dubBody)
+	}
+
+	eID1 := "33333333-3333-4333-8333-333333333333"
+	eID2 := "44444444-4444-4444-8444-444444444444"
+	eID3 := "55555555-5555-4555-8555-555555555555"
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO custom_exercises (user_id, id, name, archived_at) VALUES
+			('local-dev',$1, 'Zottman curl', now()),
+			('other-user',$2, 'deadlift', NULL)
+	`, eID1, eID2); err != nil {
+		t.Fatalf("seed custom exercises: %v", err)
+	}
+
+	renamedBody := `{"name":"Renamed", "expected_revision":1}`
+	rec4 := httptest.NewRecorder()
+	req4 := httptest.NewRequest(http.MethodPut, "/api/custom-exercises/"+eID1, strings.NewReader(renamedBody))
+	req4.SetPathValue("id", eID1)
+
+	app.updateCustomExercise(rec4, req4)
+
+	if rec4.Code != http.StatusNotFound {
+		t.Fatalf("update status = %d, want %d (body: %s)", rec4.Code, http.StatusNotFound, rec4.Body.String())
+	}
+
+	notFoundBody := "Custom exercise not found\n"
+	if rec4.Body.String() != notFoundBody {
+		t.Fatalf("got body %q, want %q", rec4.Body.String(), notFoundBody)
+	}
+
+	rec5 := httptest.NewRecorder()
+	req5 := httptest.NewRequest(http.MethodPut, "/api/custom-exercises/"+eID2, strings.NewReader(renamedBody))
+	req5.SetPathValue("id", eID2)
+
+	app.updateCustomExercise(rec5, req5)
+
+	if rec5.Code != http.StatusNotFound {
+		t.Fatalf("update status = %d, want %d (body: %s)", rec5.Code, http.StatusNotFound, rec5.Body.String())
+	}
+
+	if rec5.Body.String() != notFoundBody {
+		t.Fatalf("got body %q, want %q", rec5.Body.String(), notFoundBody)
+	}
+
+	rec6 := httptest.NewRecorder()
+	req6 := httptest.NewRequest(http.MethodPut, "/api/custom-exercises/"+eID3, strings.NewReader(renamedBody))
+	req6.SetPathValue("id", eID3)
+
+	app.updateCustomExercise(rec6, req6)
+
+	if rec6.Code != http.StatusNotFound {
+		t.Fatalf("update status = %d, want %d (body: %s)", rec6.Code, http.StatusNotFound, rec6.Body.String())
+	}
+
+	if rec6.Body.String() != notFoundBody {
+		t.Fatalf("got body %q, want %q", rec6.Body.String(), notFoundBody)
+	}
+
+	var oldEx CustomExercise
+	if err := pool.QueryRow(ctx, `SELECT name, revision
+		FROM custom_exercises WHERE id = $1`, exerciseID).Scan(
+		&oldEx.Name,
+		&oldEx.Revision,
+	); err != nil {
+		t.Fatalf("read custom exercises %v", err)
+	}
+
+	if oldEx.Name != "Incline cable fly" || oldEx.Revision != 2 {
+		t.Fatalf("got name %q and revision %d, wanted %q, %d", oldEx.Name, oldEx.Revision, "Incline cable fly", 2)
+	}
+
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM change_log").Scan(&eventCount); err != nil {
+		t.Fatalf("count change_log: %v", err)
+	}
+
+	if err := pool.QueryRow(
+		ctx,
+		"SELECT last_sequence FROM user_change_counters WHERE user_id = $1",
+		"local-dev",
+	).Scan(&lastSequence); err != nil {
+		t.Fatalf("read counter: %v", err)
+	}
+
+	if eventCount != 1 || lastSequence != 1 {
+		t.Fatalf("got events=%d last_sequence=%d, want 1, 1", eventCount, lastSequence)
+	}
+
+}
