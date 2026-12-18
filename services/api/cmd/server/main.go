@@ -64,6 +64,8 @@ func main() {
 
 	mux.HandleFunc("GET /api/workouts/{id}/sets", app.listWorkoutSets)
 
+	mux.HandleFunc("GET /api/workouts/{id}/exercises", app.listWorkoutExercises)
+
 	mux.HandleFunc("POST /api/workouts", app.createWorkout)
 
 	mux.HandleFunc("POST /api/custom-exercises", app.createCustomExercise)

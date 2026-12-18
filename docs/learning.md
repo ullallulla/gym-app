@@ -1,21 +1,21 @@
 # Learning checkpoint
 
-Updated: 2026-12-17.
+Updated: 2026-12-18.
 
 ## Current progress
 
 - Milestone 1 editing/conflict recovery is complete.
-- Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, DB tests in `services/api/cmd/server/db_test.go`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), and exercise library endpoints (`GET /api/exercises`, `POST /api/custom-exercises`, `PUT /api/custom-exercises/{id}` in `exercises.go`, `main.go`).
+- Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), exercise library endpoints + DB tests (`exercises.go`, `db_test.go`), and `GET /api/workouts/{id}/exercises` (`workout_exercises.go`, `main.go`).
 
-## Active exercise — Exercise library DB tests (`services/api/cmd/server/db_test.go`)
+## Active exercise — `workout_exercises` endpoints (`services/api/cmd/server/workout_exercises.go`)
 
-- Done: updated `openTestPool` `TRUNCATE` (`workout_exercises`, `custom_exercises`, `processed_operations`; kept `preset_exercises`), `TestListExercisesDB`, and `TestCreateCustomExerciseDB`.
-- **Next:** Add `TestUpdateCustomExerciseDB` for `PUT /api/custom-exercises/{id}` (`updateCustomExercise`): rename + revision bump + `change_log`, stale revision (`409`), duplicate active name (`409`), missing/archived/other-user (`404`), and rolled-back counter on conflicts/404s.
-- Note: `TestUpdateWorkoutSetConflictDB` expects the pre-migration-7 `workout_sets` schema until the queued `workout_sets` update; run exercise DB tests with `-run`.
+- **Next:** Add `POST /api/workouts/{id}/exercises` (`createWorkoutExercise`) in `workout_exercises.go` and wire it in `main.go`: accept optional `id` and exactly one of `preset_exercise_id` or `custom_exercise_id`; handle `processed_operations` retry (`200` on match, `409` on mismatch/other-user ID); lock parent workout `FOR UPDATE` (`404` if missing), verify preset or active owned custom exercise (`404` if missing), append position `COALESCE(MAX(position), 0) + 1`, increment `workouts.revision`, record `processed_operations` + `change_log` (`workout_exercise`/`create`), and return `201`.
+- Remaining in this block: `PUT /api/workouts/{id}/exercises/order` (atomic reorder + `reorder` change-log event) and DB tests.
+- Note: `TestUpdateWorkoutSetConflictDB` expects the pre-migration-7 `workout_sets` schema until the queued `workout_sets` update; run other DB tests with `-run`.
 
 ## Queued next steps
 
-1. Add `workout_exercises` endpoints (list/create/reorder blocks) and update `workout_sets` API for blocks, positions, nullable kg/reps, and `completed_at`.
+1. Update `workout_sets` API (and `TestUpdateWorkoutSetConflictDB`) for blocks, positions, nullable kg/reps, `completed_at`, and block revision bumps.
 2. Update web UI for exercise chooser, blocks, completion checkmarks, prefilling, and reordering.
 
 ## Essential constraints
@@ -26,9 +26,9 @@ Updated: 2026-12-17.
 
 ## Latest verification
 
-- Code review: 2026-12-17, `TestListExercisesDB` and `TestCreateCustomExerciseDB` (`db_test.go`) passed (minor `t.Fatalf` status label typo noted).
-- Actual checks: 2026-12-17, `gofmt -l services/api/cmd/server`, `go -C services/api vet ./...`, and `go -C services/api test -v -count=1 ./...` (unit tests) pass.
-- User results: 2026-12-17, `TestListExercisesDB` passed against `gym_app_test`.
+- Code review: 2026-12-18, `listWorkoutExercises` (`workout_exercises.go`, `main.go`) passed.
+- Actual checks: 2026-12-18, `gofmt -l services/api/cmd/server`, `go -C services/api vet ./...`, and `go -C services/api test -count=1 ./...` (unit tests) pass.
+- User results: 2026-12-17, `TestListExercisesDB`, `TestCreateCustomExerciseDB`, and `TestUpdateCustomExerciseDB` passed against `gym_app_test`.
 
 ## Startup
 
