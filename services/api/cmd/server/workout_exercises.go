@@ -39,6 +39,23 @@ type CreateWorkoutExerciseHashInput struct {
 	CustomExerciseID string `json:"custom_exercise_id"`
 }
 
+type ReorderWorkoutExercisesRequest struct {
+	ExerciseIDs      []string `json:"exercise_ids"`
+	ExpectedRevision int64    `json:"expected_revision"`
+}
+
+type ReorderedWorkoutExercise struct {
+	ID       string `json:"id"`
+	Position int    `json:"position"`
+	Revision int64  `json:"revision"`
+}
+
+type ReorderWorkoutExercisesResponse struct {
+	WorkoutID       string                     `json:"workout_id"`
+	WorkoutRevision int64                      `json:"workout_revision"`
+	Exercises       []ReorderedWorkoutExercise `json:"exercises"`
+}
+
 func (app *application) listWorkoutExercises(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var workoutID pgtype.UUID
@@ -417,5 +434,225 @@ func (app *application) createWorkoutExercise(w http.ResponseWriter, r *http.Req
 
 	if err := json.NewEncoder(w).Encode(workoutExercise); err != nil {
 		log.Printf("failed to write workout exercise request response: %v", err)
+	}
+}
+
+func (app *application) reorderWorkoutExercises(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var workoutID pgtype.UUID
+
+	if err := workoutID.Scan(id); err != nil {
+		http.Error(w, "Invalid workout ID", http.StatusBadRequest)
+		return
+	}
+
+	var request ReorderWorkoutExercisesRequest
+	var extra any
+
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024*1024))
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&request); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if err := decoder.Decode(&extra); err != io.EOF {
+		http.Error(w, "Request body must contain a single JSON value", http.StatusBadRequest)
+		return
+	}
+
+	if request.ExpectedRevision <= 0 {
+		http.Error(w, "expected revision must be greater than 0", http.StatusBadRequest)
+		return
+	}
+
+	if len(request.ExerciseIDs) == 0 {
+		http.Error(w, "exercise ids must not be empty", http.StatusBadRequest)
+		return
+	}
+
+	orderedIDs := make([]pgtype.UUID, 0, len(request.ExerciseIDs))
+	seen := make(map[string]struct{}, len(request.ExerciseIDs))
+
+	for _, rawID := range request.ExerciseIDs {
+		var blockID pgtype.UUID
+		if err := blockID.Scan(rawID); err != nil {
+			http.Error(w, "Invalid workout exercise ID", http.StatusBadRequest)
+			return
+		}
+
+		canonicalID := blockID.String()
+		if _, exists := seen[canonicalID]; exists {
+			http.Error(w, "Duplicate workout exercise ID", http.StatusBadRequest)
+			return
+		}
+		seen[canonicalID] = struct{}{}
+		orderedIDs = append(orderedIDs, blockID)
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	tx, err := app.pool.Begin(ctx)
+
+	if err != nil {
+		log.Printf("begin workout exercise transaction: %v", err)
+		http.Error(w, "Could not reorder workout exercise", http.StatusInternalServerError)
+		return
+	}
+
+	defer tx.Rollback(ctx)
+
+	userID := "local-dev"
+	var sequence int64
+	seqQuery := `INSERT INTO user_change_counters (user_id, last_sequence)
+	VALUES ($1, 1)
+	ON CONFLICT (user_id)
+	DO UPDATE SET last_sequence = user_change_counters.last_sequence + 1
+	RETURNING last_sequence`
+
+	if err := tx.QueryRow(ctx, seqQuery, userID).Scan(&sequence); err != nil {
+		log.Printf("allocate exercise change sequence: %v", err)
+		http.Error(w, "Could not reorder workout exercise", http.StatusInternalServerError)
+		return
+	}
+
+	var currentRevision int64
+
+	err = tx.QueryRow(ctx, `SELECT revision
+		FROM workouts
+		WHERE user_id = $1 AND id = $2
+		FOR UPDATE`, userID, workoutID).Scan(&currentRevision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, "Workout not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		log.Printf("lock workout for exercise reorder: %v", err)
+		http.Error(w, "Could not reorder workout exercise", http.StatusInternalServerError)
+		return
+	}
+
+	if currentRevision != request.ExpectedRevision {
+		http.Error(w, "Workout has changed; reload and try again", http.StatusConflict)
+		return
+	}
+
+	rows, err := tx.Query(ctx, `
+			SELECT id::text
+			FROM workout_exercises
+			WHERE user_id = $1 AND workout_id = $2
+			ORDER BY id
+			FOR UPDATE
+		`, userID, workoutID)
+	if err != nil {
+		log.Printf("lock workout exercises for reorder: %v", err)
+		http.Error(w, "Could not reorder workout exercises", http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+
+	existingCount := 0
+	for rows.Next() {
+		var existingID string
+		if err := rows.Scan(&existingID); err != nil {
+			log.Printf("scan workout exercise ID for reorder: %v", err)
+			http.Error(w, "Could not reorder workout exercises", http.StatusInternalServerError)
+			return
+		}
+		if _, ok := seen[existingID]; !ok {
+			http.Error(w, "exercise_ids must match the workout's current exercises", http.StatusBadRequest)
+			return
+		}
+		existingCount++
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("read workout exercise IDs for reorder: %v", err)
+		http.Error(w, "Could not reorder workout exercises", http.StatusInternalServerError)
+		return
+	}
+	rows.Close()
+
+	if existingCount != len(orderedIDs) {
+		http.Error(w, "exercise_ids must match the workout's current exercises", http.StatusBadRequest)
+		return
+	}
+
+	reordered := make([]ReorderedWorkoutExercise, 0, len(orderedIDs))
+	updateBlockQuery := `UPDATE workout_exercises
+		SET position = $1, revision = revision + 1
+		WHERE user_id = $2 AND workout_id = $3 AND id = $4
+		RETURNING id::text, position, revision`
+
+	for i, blockID := range orderedIDs {
+		var updated ReorderedWorkoutExercise
+		err := tx.QueryRow(ctx, updateBlockQuery, i+1, userID, workoutID, blockID).Scan(
+			&updated.ID,
+			&updated.Position,
+			&updated.Revision,
+		)
+		if err != nil {
+			log.Printf("update workout exercise position: %v", err)
+			http.Error(w, "Could not reorder workout exercises", http.StatusInternalServerError)
+			return
+		}
+		reordered = append(reordered, updated)
+	}
+
+	newWorkoutRevision := currentRevision + 1
+
+	_, err = tx.Exec(ctx, `UPDATE workouts
+		SET revision = $1
+		WHERE user_id = $2 AND id = $3`, newWorkoutRevision, userID, workoutID)
+
+	if err != nil {
+		log.Printf("bump workout revision for exercise reorder: %v", err)
+		http.Error(w, "Could not reorder workout exercises", http.StatusInternalServerError)
+		return
+	}
+
+	response := ReorderWorkoutExercisesResponse{
+		WorkoutID:       workoutID.String(),
+		WorkoutRevision: newWorkoutRevision,
+		Exercises:       reordered,
+	}
+
+	payload, err := json.Marshal(response)
+	if err != nil {
+		log.Printf("serialize workout exercise: %v", err)
+		http.Error(w, "Could not reorder workout exercise", http.StatusInternalServerError)
+		return
+	}
+
+	changeQuery := `INSERT INTO change_log
+		(user_id, sequence, entity_type, entity_id, operation, revision, payload)
+		VALUES ($1, $2, 'workout', $3, 'reorder', $4, $5)`
+
+	if _, err := tx.Exec(
+		ctx,
+		changeQuery,
+		userID,
+		sequence,
+		response.WorkoutID,
+		response.WorkoutRevision,
+		payload,
+	); err != nil {
+		log.Printf("inserting workout change log event: %v", err)
+		http.Error(w, "Could not reorder workout exercise", http.StatusInternalServerError)
+		return
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		log.Printf("commit database changes: %v", err)
+		http.Error(w, "Could not reorder workout exercise", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		log.Printf("failed to write workout request response: %v", err)
 	}
 }

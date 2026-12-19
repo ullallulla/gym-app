@@ -5,12 +5,11 @@ Updated: 2026-12-19.
 ## Current progress
 
 - Milestone 1 editing/conflict recovery is complete.
-- Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), exercise library endpoints + DB tests (`exercises.go`, `db_test.go`), and `GET`/`POST /api/workouts/{id}/exercises` (`workout_exercises.go`, `main.go`).
+- Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), exercise library endpoints + DB tests (`exercises.go`, `db_test.go`), and `GET`/`POST`/`PUT .../order` workout exercise endpoints (`workout_exercises.go`, `main.go`).
 
-## Active exercise — `workout_exercises` endpoints (`services/api/cmd/server/workout_exercises.go`)
+## Active exercise — `workout_exercises` DB tests (`services/api/cmd/server/db_test.go`)
 
-- **Next:** Implement `PUT /api/workouts/{id}/exercises/order` (`reorderWorkoutExercises` in `workout_exercises.go` + route in `main.go`): validate `workoutID`, `expected_revision > 0`, and non-empty duplicate-free `exercise_ids`; lock workout `FOR UPDATE`, verify revision and exact block-ID set match, update block positions (`1..n`) + revisions and `workouts.revision`, record one `change_log` `reorder` event (`entity_type = 'workout'`), commit, and return the updated order.
-- Remaining in this block: DB tests for `workout_exercises` endpoints (`list`, `create` + retries/conflicts, `reorder`).
+- **Next:** Write DB tests in `db_test.go` for `workout_exercises` endpoints, starting with `TestCreateAndListWorkoutExercisesDB` (create preset + custom + repeated block, verify `workouts.revision` bump + `change_log` + `processed_operations` retry `200` + payload/ownership conflicts `409` + archived/other-user custom exercise `404` + custom rename propagation on `GET`), followed by `TestReorderWorkoutExercisesDB`.
 - Note: `TestUpdateWorkoutSetConflictDB` expects the pre-migration-7 `workout_sets` schema until the queued `workout_sets` update; run other DB tests with `-run`.
 
 ## Queued next steps
@@ -26,8 +25,8 @@ Updated: 2026-12-19.
 
 ## Latest verification
 
-- Code review: 2026-12-19, `createWorkoutExercise` (`workout_exercises.go`) reviewed end-to-end and looks good.
-- Actual checks: 2026-12-19, `gofmt -l services/api/cmd/server`, `go -C services/api vet ./...`, and `go -C services/api test -count=1 ./...` all passed.
+- Code review: 2026-12-20, `reorderWorkoutExercises` (`workout_exercises.go`) reviewed end-to-end and looks good.
+- Actual checks: 2026-12-20, `gofmt -l services/api/cmd/server`, `go -C services/api vet ./...`, and `go -C services/api test -count=1 ./...` all passed.
 - User results: 2026-12-17, `TestListExercisesDB`, `TestCreateCustomExerciseDB`, and `TestUpdateCustomExerciseDB` passed against `gym_app_test`.
 
 ## Startup

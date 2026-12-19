@@ -78,6 +78,8 @@ func main() {
 
 	mux.HandleFunc("PUT /api/custom-exercises/{id}", app.updateCustomExercise)
 
+	mux.HandleFunc("PUT /api/workouts/{id}/exercises/order", app.reorderWorkoutExercises)
+
 	log.Println("API listening on http://localhost:8080")
 	err = http.ListenAndServe("127.0.0.1:8080", mux)
 	pool.Close()
