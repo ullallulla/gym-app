@@ -1,6 +1,6 @@
 # Learning checkpoint
 
-Updated: 2026-12-19.
+Updated: 2026-12-20.
 
 ## Current progress
 
@@ -9,7 +9,8 @@ Updated: 2026-12-19.
 
 ## Active exercise — `workout_exercises` DB tests (`services/api/cmd/server/db_test.go`)
 
-- **Next:** Write DB tests in `db_test.go` for `workout_exercises` endpoints, starting with `TestCreateAndListWorkoutExercisesDB` (create preset + custom + repeated block, verify `workouts.revision` bump + `change_log` + `processed_operations` retry `200` + payload/ownership conflicts `409` + archived/other-user custom exercise `404` + custom rename propagation on `GET`), followed by `TestReorderWorkoutExercisesDB`.
+- **In progress:** `TestCreateAndListWorkoutExercisesDB` — setup and block 1–3 creates (preset + custom + repeated preset without client ID) are done.
+- **Next:** Finish `TestCreateAndListWorkoutExercisesDB`: (2d) assert `workouts.revision == 4`, `change_log` create count `3`, `processed_operations` count `2`, `last_sequence == 3`; (3) idempotent retry `200`; (4) payload/ownership conflicts `409`; (5) archived/other-user custom exercise `404` + unchanged counters; (6) rename custom exercise and verify `GET` order + updated name. Run with `-run TestCreateAndListWorkoutExercisesDB`, then write `TestReorderWorkoutExercisesDB`.
 - Note: `TestUpdateWorkoutSetConflictDB` expects the pre-migration-7 `workout_sets` schema until the queued `workout_sets` update; run other DB tests with `-run`.
 
 ## Queued next steps
@@ -25,7 +26,7 @@ Updated: 2026-12-19.
 
 ## Latest verification
 
-- Code review: 2026-12-20, `reorderWorkoutExercises` (`workout_exercises.go`) reviewed end-to-end and looks good.
+- Code review: 2026-12-20, `TestCreateAndListWorkoutExercisesDB` setup and block 1–3 creates (`db_test.go`) reviewed and look good.
 - Actual checks: 2026-12-20, `gofmt -l services/api/cmd/server`, `go -C services/api vet ./...`, and `go -C services/api test -count=1 ./...` all passed.
 - User results: 2026-12-17, `TestListExercisesDB`, `TestCreateCustomExerciseDB`, and `TestUpdateCustomExerciseDB` passed against `gym_app_test`.
 

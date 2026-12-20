@@ -673,3 +673,121 @@ func TestUpdateCustomExerciseDB(t *testing.T) {
 	}
 
 }
+
+func TestCreateAndListWorkoutExercisesDB(t *testing.T) {
+	pool := openTestPool(t)
+	app := &application{pool: pool}
+
+	workoutID := "11111111-1111-4111-8111-111111111111"
+	customID := "22222222-2222-4222-8222-222222222222"
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workouts (name, id, user_id, started_at)
+		VALUES ($1, $2, $3, $4)`, "Push day", workoutID, "local-dev", "2026-12-20T18:00:00Z",
+	); err != nil {
+		t.Fatalf("insert workout: %v", err)
+	}
+
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO custom_exercises (name, id, user_id)
+		VALUES ($1, $2, $3)`, "Cable fly", customID, "local-dev",
+	); err != nil {
+		t.Fatalf("insert custom exercise: %v", err)
+	}
+	var preset PresetExercise
+	if err := pool.QueryRow(ctx, `SELECT id::text, name
+		FROM preset_exercises
+		ORDER BY name
+		LIMIT 1`).Scan(
+		&preset.ID,
+		&preset.Name,
+	); err != nil {
+		t.Fatalf("read preset exercises %v", err)
+	}
+	block1ID := "33333333-3333-4333-8333-333333333333"
+	body1 := `{"id":"` + block1ID + `", "preset_exercise_id":"` + preset.ID + `"}`
+	rec1 := httptest.NewRecorder()
+	req1 := httptest.NewRequest(http.MethodPost, "/api/workouts/"+workoutID+"/exercises", strings.NewReader(body1))
+	req1.SetPathValue("id", workoutID)
+
+	app.createWorkoutExercise(rec1, req1)
+
+	if rec1.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, want %d (body: %s)", rec1.Code, http.StatusCreated, rec1.Body.String())
+	}
+
+	var block1 WorkoutExercise
+	if err := json.NewDecoder(rec1.Body).Decode(&block1); err != nil {
+		t.Fatalf("decode workout exercise response: %v", err)
+	}
+
+	if block1.ID != block1ID || block1.WorkoutID != workoutID || block1.Position != 1 || block1.Revision != 1 || block1.ExerciseName != preset.Name {
+		t.Fatalf(
+			"block1 = (id=%s workout=%s pos=%d rev=%d name=%q), want (id=%s workout=%s pos=1 rev=1 name=%q)",
+			block1.ID, block1.WorkoutID, block1.Position, block1.Revision, block1.ExerciseName,
+			block1ID, workoutID, preset.Name,
+		)
+	}
+	if block1.PresetExerciseID == nil || *block1.PresetExerciseID != preset.ID || block1.CustomExerciseID != nil {
+		t.Fatalf("block1 exercise refs = (preset=%v, custom=%v), want (preset=%s, custom=nil)", block1.PresetExerciseID, block1.CustomExerciseID, preset.ID)
+	}
+
+	block2ID := "44444444-4444-4444-8444-444444444444"
+	body2 := `{"id":"` + block2ID + `", "custom_exercise_id":"` + customID + `"}`
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodPost, "/api/workouts/"+workoutID+"/exercises", strings.NewReader(body2))
+	req2.SetPathValue("id", workoutID)
+
+	app.createWorkoutExercise(rec2, req2)
+
+	if rec2.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, want %d (body: %s)", rec2.Code, http.StatusCreated, rec2.Body.String())
+	}
+
+	var block2 WorkoutExercise
+	if err := json.NewDecoder(rec2.Body).Decode(&block2); err != nil {
+		t.Fatalf("decode workout exercise response: %v", err)
+	}
+
+	if block2.ID != block2ID || block2.Position != 2 || block2.Revision != 1 || block2.ExerciseName != "Cable fly" {
+		t.Fatalf("block2 = (id=%s pos=%d rev=%d name=%q), want (id=%s pos=2 rev=1 name=%q)",
+			block2.ID, block2.Position, block2.Revision, block2.ExerciseName, block2ID, "Cable fly",
+		)
+	}
+
+	if block2.PresetExerciseID != nil || block2.CustomExerciseID == nil || *block2.CustomExerciseID != customID {
+		t.Fatalf("block2 exercise refs = (preset=%v, custom=%v), want (preset=nil, custom=%s)", block2.PresetExerciseID, block2.CustomExerciseID, customID)
+	}
+
+	// block3ID := "55555555-5555-4555-8555-555555555555"
+	body3 := `{"preset_exercise_id":"` + preset.ID + `"}`
+
+	rec3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest(http.MethodPost, "/api/workouts/"+workoutID+"/exercises", strings.NewReader(body3))
+	req3.SetPathValue("id", workoutID)
+
+	app.createWorkoutExercise(rec3, req3)
+
+	if rec3.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, want %d (body: %s)", rec3.Code, http.StatusCreated, rec3.Body.String())
+	}
+
+	var block3 WorkoutExercise
+	if err := json.NewDecoder(rec3.Body).Decode(&block3); err != nil {
+		t.Fatalf("decode workout exercise response: %v", err)
+	}
+
+	if block3.ID == "" || block3.ID == block1.ID || block3.Position != 3 || block3.Revision != 1 || block3.ExerciseName != preset.Name {
+		t.Fatalf("block3 = (id=%s pos=%d rev=%d name=%q), want (new id != %s pos=3 rev=1 name=%q)",
+			block3.ID, block3.Position, block3.Revision, block3.ExerciseName, block1.ID, preset.Name,
+		)
+	}
+
+	if block3.PresetExerciseID == nil || *block3.PresetExerciseID != preset.ID || block3.CustomExerciseID != nil {
+		t.Fatalf("block3 exercise refs = (preset=%v, custom=%v), want (preset=%s, custom=nil)", block3.PresetExerciseID, block3.CustomExerciseID, preset.ID)
+	}
+
+}
