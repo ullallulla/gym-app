@@ -116,144 +116,37 @@ func TestCreateWorkoutRejectsInvalidInput(t *testing.T) {
 }
 
 func TestCreateWorkoutSetRequestValidate(t *testing.T) {
-	type testCase struct {
+	const repsError = "reps must be greater than zero"
+	const weightError = "weight must be finite and zero or greater"
+
+	tests := []struct {
 		name      string
 		request   CreateWorkoutSetRequest
 		wantError string
-		wantName  string
-	}
-	maxReps := math.MaxInt32
-	tests := []testCase{
-		{
-			name: "valid and trimmed",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "  Bench press  ",
-				Reps:         8,
-				WeightKg:     22.5,
-			},
-			wantError: "",
-			wantName:  "Bench press",
-		},
-		{
-			name: "zero weight",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "Push up",
-				Reps:         8,
-				WeightKg:     0,
-			},
-			wantError: "",
-			wantName:  "Push up",
-		},
-		{
-			name: "zero reps",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "Bench press",
-				Reps:         0,
-				WeightKg:     22.5,
-			},
-			wantError: "reps must be greater than zero",
-		},
-		{
-			name: "blank exercise name",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "   ",
-				Reps:         8,
-				WeightKg:     22.5,
-			},
-			wantError: "exercise name is required",
-		},
-		{
-			name: "negative reps",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "Push up",
-				Reps:         -1,
-				WeightKg:     22.5,
-			},
-			wantError: "reps must be greater than zero",
-		},
-		{
-			name: "maximum reps",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "Bench press",
-				Reps:         maxReps,
-				WeightKg:     22.5,
-			},
-			wantName:  "Bench press",
-			wantError: "",
-		},
-		{
-			name: "negative weight",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "Bench press",
-				Reps:         8,
-				WeightKg:     -0.5,
-			},
-			wantError: "weight must be finite and zero or greater",
-		},
-		{
-			name: "NaN weight",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "Bench press",
-				Reps:         8,
-				WeightKg:     math.NaN(),
-			},
-			wantError: "weight must be finite and zero or greater",
-		},
-		{
-			name: "positive infinity weight",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "Bench press",
-				Reps:         8,
-				WeightKg:     math.Inf(1),
-			},
-			wantError: "weight must be finite and zero or greater",
-		},
-		{
-			name: "negative infinity weight",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "Bench press",
-				Reps:         8,
-				WeightKg:     math.Inf(-1),
-			},
-			wantError: "weight must be finite and zero or greater",
-		},
-	}
-	if math.MaxInt > math.MaxInt32 {
-		tests = append(tests, testCase{
-			name: "reps above database maximum",
-			request: CreateWorkoutSetRequest{
-				ExerciseName: "Bench press",
-				Reps:         maxReps + 1,
-				WeightKg:     22.5,
-			},
-			wantError: "reps must be 2147483647 or less",
-		})
+	}{
+		{"filled", CreateWorkoutSetRequest{Reps: new(8), WeightKg: new(22.5)}, ""},
+		{"blank fields", CreateWorkoutSetRequest{}, ""},
+		{"zero weight", CreateWorkoutSetRequest{Reps: new(8), WeightKg: new(0.0)}, ""},
+		{"maximum reps", CreateWorkoutSetRequest{Reps: new(math.MaxInt32)}, ""},
+		{"reps above database maximum", CreateWorkoutSetRequest{Reps: new(math.MaxInt32 + 1)}, "reps must be 2147483647 or less"},
+		{"zero reps", CreateWorkoutSetRequest{Reps: new(0)}, repsError},
+		{"negative reps", CreateWorkoutSetRequest{Reps: new(-1)}, repsError},
+		{"negative weight", CreateWorkoutSetRequest{WeightKg: new(-0.5)}, weightError},
+		{"NaN weight", CreateWorkoutSetRequest{WeightKg: new(math.NaN())}, weightError},
+		{"infinite weight", CreateWorkoutSetRequest{WeightKg: new(math.Inf(1))}, weightError},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			request := tc.request
-			err := request.validate()
-
-			if tc.wantError == "" {
-				if err != nil {
-					t.Fatalf("expected no error, got: %v", err)
-				}
-				if tc.wantName != request.ExerciseName {
-					t.Fatalf("expected %q, got %q", tc.wantName, request.ExerciseName)
-				}
-			} else {
-				if err == nil {
-					t.Fatalf("expected error %q, got nil", tc.wantError)
-				}
-
-				if err.Error() != tc.wantError {
-					t.Fatalf("expected error %q, got %q", tc.wantError, err.Error())
-				}
+			got := ""
+			if err := tc.request.validate(); err != nil {
+				got = err.Error()
+			}
+			if got != tc.wantError {
+				t.Fatalf("error = %q, want %q", got, tc.wantError)
 			}
 		})
 	}
-
 }
 
 func TestUpdateWorkoutSetRequestValidate(t *testing.T) {
@@ -268,7 +161,7 @@ func TestUpdateWorkoutSetRequestValidate(t *testing.T) {
 		{
 			name: "valid and trimmed",
 			request: UpdateWorkoutSetRequest{
-				CreateWorkoutSetRequest: CreateWorkoutSetRequest{
+				legacyWorkoutSetRequest: legacyWorkoutSetRequest{
 					ExerciseName: "   Bench press   ",
 					Reps:         8,
 					WeightKg:     22.5,
@@ -281,7 +174,7 @@ func TestUpdateWorkoutSetRequestValidate(t *testing.T) {
 		{
 			name: "zero revision",
 			request: UpdateWorkoutSetRequest{
-				CreateWorkoutSetRequest: CreateWorkoutSetRequest{
+				legacyWorkoutSetRequest: legacyWorkoutSetRequest{
 					ExerciseName: "Bench press",
 					Reps:         8,
 					WeightKg:     22.5,
@@ -293,7 +186,7 @@ func TestUpdateWorkoutSetRequestValidate(t *testing.T) {
 		{
 			name: "negative revision",
 			request: UpdateWorkoutSetRequest{
-				CreateWorkoutSetRequest: CreateWorkoutSetRequest{
+				legacyWorkoutSetRequest: legacyWorkoutSetRequest{
 					ExerciseName: "Bench press",
 					Reps:         8,
 					WeightKg:     22.5,
@@ -305,7 +198,7 @@ func TestUpdateWorkoutSetRequestValidate(t *testing.T) {
 		{
 			name: "blank exercise name",
 			request: UpdateWorkoutSetRequest{
-				CreateWorkoutSetRequest: CreateWorkoutSetRequest{
+				legacyWorkoutSetRequest: legacyWorkoutSetRequest{
 					ExerciseName: "",
 					Reps:         8,
 					WeightKg:     22.5,
@@ -353,37 +246,43 @@ func TestCreateWorkoutSetRejectsInvalidInput(t *testing.T) {
 		{
 			name:     "invalid workout ID",
 			id:       "not-a-uuid",
-			body:     `{"exercise_name":"Bench press","reps":8,"weight_kg":22.5}`,
+			body:     `{"workout_exercise_id":"00000000-0000-0000-0000-000000000002","reps":8,"weight_kg":22.5}`,
 			wantBody: "Invalid workout ID\n",
+		},
+		{
+			name:     "missing workout exercise ID",
+			id:       "00000000-0000-0000-0000-000000000001",
+			body:     `{"reps":8,"weight_kg":22.5}`,
+			wantBody: "Invalid workout exercise ID\n",
 		},
 		{
 			name:     "zero reps",
 			id:       "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":"Bench press","reps":0,"weight_kg":22.5}`,
+			body:     `{"workout_exercise_id":"00000000-0000-0000-0000-000000000002","reps":0,"weight_kg":22.5}`,
 			wantBody: "reps must be greater than zero\n",
 		},
 		{
 			name:     "malformed JSON",
 			id:       "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":`,
+			body:     `{"workout_exercise_id":`,
 			wantBody: "Invalid request body\n",
 		},
 		{
 			name:     "unknown field",
 			id:       "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":"Bench press","reps":8,"weight_kg":22.5, "extra":true}`,
+			body:     `{"workout_exercise_id":"00000000-0000-0000-0000-000000000002","reps":8,"weight_kg":22.5, "extra":true}`,
 			wantBody: "Invalid request body\n",
 		},
 		{
 			name:     "extra JSON value",
 			id:       "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":"Bench press","reps":8,"weight_kg":22.5} {}`,
+			body:     `{"workout_exercise_id":"00000000-0000-0000-0000-000000000002","reps":8,"weight_kg":22.5} {}`,
 			wantBody: "Request body must contain a single JSON value\n",
 		},
 		{
 			name:     "oversized body",
 			id:       "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":"` + strings.Repeat("x", 1024*1024) + `","reps":8,"weight_kg":22.5}`,
+			body:     `{"workout_exercise_id":"` + strings.Repeat("x", 1024*1024) + `","reps":8,"weight_kg":22.5}`,
 			wantBody: "Invalid request body\n",
 		},
 	}

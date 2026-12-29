@@ -9,10 +9,10 @@ Updated: 2026-12-29.
 
 ## Active exercise — `workout_sets` API (`services/api/cmd/server/workout_sets.go`)
 
-- **Done:** `listWorkoutSets` reads through blocks (user worked out the ordering; agent wired it and wrote `TestListWorkoutSetsDB`). `WorkoutSet` has the new shape; create/update still use `legacyWorkoutSet` and fail against the migrated table.
-- **Open question (user):** Why are `Reps`, `WeightKg`, and `CompletedAt` pointers?
-- **Next (user):** Set create, in small steps: lock the block (`FOR UPDATE`), compute the next position, insert, and bump the block revision. Then set update and removal of `legacyWorkoutSet`.
-- User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
+- **Done:** `listWorkoutSets` and `createWorkoutSet` use blocks. User wrote the lock, next-position, and block-revision SQL; agent wired it and wrote the DB tests. Update still uses `legacyWorkoutSet`/`legacyWorkoutSetRequest` and fails.
+- **Next (user):** Review `createWorkoutSet`; answer: if step 4 failed, would the inserted set remain?
+- **Then:** Set update in small steps (find the set through its block, `completed_at`, block revision bump), then rewrite `TestUpdateWorkoutSetConflictDB` and remove the legacy types. Agent adds idempotent client IDs to set creation (`processed_operations`).
+- User prefers one small case at a time, with concrete example rows or pictures and a skeleton. Watch for: a block's ID is `id` in `workout_exercises`, `workout_exercise_id` in `workout_sets`.
 - Note: `TestUpdateWorkoutSetConflictDB` expects the pre-migration-7 `workout_sets` schema until the queued `workout_sets` update; run other DB tests with `-run`.
 
 ## Queued next steps
@@ -28,7 +28,7 @@ Updated: 2026-12-29.
 
 ## Latest verification
 
-- 2026-12-29: `gofmt`, `go vet`, and both `workout_exercises` DB tests and `TestListWorkoutSetsDB` passed against `gym_app_test` (agent-run).
+- 2026-12-29: `gofmt`, `go vet`, and all Go tests except `TestUpdateWorkoutSetConflictDB` passed against `gym_app_test` (agent-run).
 - 2026-12-17, user-reported: exercise list/create/update DB tests passed.
 
 ## Startup
