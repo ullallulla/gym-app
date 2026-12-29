@@ -8,10 +8,10 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -27,31 +27,24 @@ type WorkoutSet struct {
 	Revision          int64      `json:"revision"`
 }
 
-// legacyWorkoutSet and legacyWorkoutSetRequest match the pre-migration-7 table.
-// Remove them once updateWorkoutSet uses blocks.
-type legacyWorkoutSet struct {
-	ID           string    `json:"id"`
-	UserID       string    `json:"user_id"`
-	WorkoutID    string    `json:"workout_id"`
-	ExerciseName string    `json:"exercise_name"`
-	Reps         int       `json:"reps"`
-	WeightKg     float64   `json:"weight_kg"`
-	CreatedAt    time.Time `json:"created_at"`
-	Revision     int64     `json:"revision"`
-}
-type legacyWorkoutSetRequest struct {
-	ExerciseName string  `json:"exercise_name"`
-	Reps         int     `json:"reps"`
-	WeightKg     float64 `json:"weight_kg"`
-}
 type CreateWorkoutSetRequest struct {
+	ID                *string  `json:"id"`
+	WorkoutExerciseID string   `json:"workout_exercise_id"`
+	Reps              *int     `json:"reps"`
+	WeightKg          *float64 `json:"weight_kg"`
+}
+type CreateWorkoutSetHashInput struct {
+	Operation         string   `json:"operation"`
+	WorkoutID         string   `json:"workout_id"`
 	WorkoutExerciseID string   `json:"workout_exercise_id"`
 	Reps              *int     `json:"reps"`
 	WeightKg          *float64 `json:"weight_kg"`
 }
 type UpdateWorkoutSetRequest struct {
-	legacyWorkoutSetRequest
-	ExpectedRevision int64 `json:"expected_revision"`
+	Reps             *int       `json:"reps"`
+	WeightKg         *float64   `json:"weight_kg"`
+	CompletedAt      *time.Time `json:"completed_at"`
+	ExpectedRevision int64      `json:"expected_revision"`
 }
 
 func (app *application) listWorkoutSets(w http.ResponseWriter, r *http.Request) {
@@ -143,19 +136,18 @@ func (app *application) listWorkoutSets(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-func (request *CreateWorkoutSetRequest) validate() error {
-	if request.Reps != nil {
-		if *request.Reps <= 0 {
+func validateSetValues(reps *int, weightKg *float64) error {
+	if reps != nil {
+		if *reps <= 0 {
 			return errors.New("reps must be greater than zero")
 		}
-		if *request.Reps > math.MaxInt32 {
+		if *reps > math.MaxInt32 {
 			return errors.New("reps must be 2147483647 or less")
 		}
 	}
 
-	if request.WeightKg != nil {
-		weight := *request.WeightKg
-		if weight < 0 || math.IsNaN(weight) || math.IsInf(weight, 0) {
+	if weightKg != nil {
+		if *weightKg < 0 || math.IsNaN(*weightKg) || math.IsInf(*weightKg, 0) {
 			return errors.New("weight must be finite and zero or greater")
 		}
 	}
@@ -163,26 +155,8 @@ func (request *CreateWorkoutSetRequest) validate() error {
 	return nil
 }
 
-func (request *legacyWorkoutSetRequest) validate() error {
-	request.ExerciseName = strings.TrimSpace(request.ExerciseName)
-
-	if request.ExerciseName == "" {
-		return errors.New("exercise name is required")
-	}
-
-	if request.Reps <= 0 {
-		return errors.New("reps must be greater than zero")
-	}
-
-	if request.Reps > math.MaxInt32 {
-		return errors.New("reps must be 2147483647 or less")
-	}
-
-	if request.WeightKg < 0 || math.IsNaN(request.WeightKg) || math.IsInf(request.WeightKg, 0) {
-		return errors.New("weight must be finite and zero or greater")
-	}
-
-	return nil
+func (request *CreateWorkoutSetRequest) validate() error {
+	return validateSetValues(request.Reps, request.WeightKg)
 }
 
 func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request) {
@@ -210,7 +184,14 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var blockID pgtype.UUID
+	var setID, blockID pgtype.UUID
+	if request.ID != nil {
+		if err := setID.Scan(*request.ID); err != nil {
+			http.Error(w, "Invalid workout set ID", http.StatusBadRequest)
+			return
+		}
+	}
+
 	if err := blockID.Scan(request.WorkoutExerciseID); err != nil {
 		http.Error(w, "Invalid workout exercise ID", http.StatusBadRequest)
 		return
@@ -219,6 +200,23 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 	if err := request.validate(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+
+	var requestHash string
+	if setID.Valid {
+		var err error
+		requestHash, err = hashOperationRequest(CreateWorkoutSetHashInput{
+			Operation:         "create_workout_set",
+			WorkoutID:         workoutID.String(),
+			WorkoutExerciseID: blockID.String(),
+			Reps:              request.Reps,
+			WeightKg:          request.WeightKg,
+		})
+		if err != nil {
+			log.Printf("hash workout set request: %v", err)
+			http.Error(w, "Could not create workout set", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -249,7 +247,51 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 1. Lock the block, so sets cannot be added to it at the same time.
+	if setID.Valid {
+		op, found, err := lookupProcessedOperation(ctx, tx, userID, setID)
+		if err != nil {
+			log.Printf("lookup workout set operation: %v", err)
+			http.Error(w, "Could not create workout set", http.StatusInternalServerError)
+			return
+		}
+		if found {
+			if op.RequestHash != requestHash || op.EntityType != "workout_set" {
+				http.Error(w, "Workout set ID conflicts with this request", http.StatusConflict)
+				return
+			}
+
+			var existing WorkoutSet
+			err := tx.QueryRow(ctx, `
+				SELECT id::text, user_id, workout_exercise_id::text, position,
+					reps, weight_kg, completed_at, created_at, revision
+				FROM workout_sets
+				WHERE user_id = $1 AND id = $2
+			`, userID, op.EntityID).Scan(
+				&existing.ID,
+				&existing.UserID,
+				&existing.WorkoutExerciseID,
+				&existing.Position,
+				&existing.Reps,
+				&existing.WeightKg,
+				&existing.CompletedAt,
+				&existing.CreatedAt,
+				&existing.Revision,
+			)
+			if err != nil {
+				log.Printf("load retried workout set: %v", err)
+				http.Error(w, "Could not create workout set", http.StatusInternalServerError)
+				return
+			}
+			existing.normalizeTimestamps()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			if err := json.NewEncoder(w).Encode(existing); err != nil {
+				log.Printf("write workout set retry response: %v", err)
+			}
+			return
+		}
+	}
+
 	var blockRevision int64
 	err = tx.QueryRow(ctx, `
 		SELECT revision
@@ -267,7 +309,6 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 2. Find the next set position in the block.
 	var nextPosition int
 	err = tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(position), 0) + 1
@@ -280,14 +321,13 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 3. Insert the set. completed_at stays NULL: new sets always start unchecked.
 	var workoutSet WorkoutSet
 	err = tx.QueryRow(ctx, `
-		INSERT INTO workout_sets (user_id, workout_exercise_id, position, reps, weight_kg)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO workout_sets (id, user_id, workout_exercise_id, position, reps, weight_kg)
+		VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6)
 		RETURNING id::text, user_id, workout_exercise_id::text, position,
 			reps, weight_kg, completed_at, created_at, revision
-	`, userID, blockID, nextPosition, request.Reps, request.WeightKg).Scan(
+	`, setID, userID, blockID, nextPosition, request.Reps, request.WeightKg).Scan(
 		&workoutSet.ID,
 		&workoutSet.UserID,
 		&workoutSet.WorkoutExerciseID,
@@ -299,12 +339,16 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 		&workoutSet.Revision,
 	)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "workout_sets_pkey" {
+			http.Error(w, "Workout set ID conflicts with this request", http.StatusConflict)
+			return
+		}
 		log.Printf("insert workout set: %v", err)
 		http.Error(w, "Could not create workout set", http.StatusInternalServerError)
 		return
 	}
 
-	// 4. Raise the block's revision, so other devices can tell it changed.
 	if _, err := tx.Exec(ctx, `
 		UPDATE workout_exercises
 		SET revision = revision + 1
@@ -313,6 +357,14 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 		log.Printf("bump workout exercise revision for set creation: %v", err)
 		http.Error(w, "Could not create workout set", http.StatusInternalServerError)
 		return
+	}
+
+	if setID.Valid {
+		if err := recordProcessedOperation(ctx, tx, userID, setID, requestHash, "workout_set", workoutSet.ID); err != nil {
+			log.Printf("record workout set operation: %v", err)
+			http.Error(w, "Could not create workout set", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	workoutSet.normalizeTimestamps()
@@ -357,8 +409,12 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 }
 
 func (request *UpdateWorkoutSetRequest) validate() error {
-	if err := request.legacyWorkoutSetRequest.validate(); err != nil {
+	if err := validateSetValues(request.Reps, request.WeightKg); err != nil {
 		return err
+	}
+
+	if request.CompletedAt != nil && (request.Reps == nil || request.WeightKg == nil) {
+		return errors.New("reps and weight are required to complete a set")
 	}
 
 	if request.ExpectedRevision <= 0 {
@@ -434,13 +490,16 @@ func (app *application) updateWorkoutSet(w http.ResponseWriter, r *http.Request)
 	}
 
 	var currentRevision int64
-	changeQuery := `SELECT revision
-	FROM workout_sets
-	WHERE user_id = $1 AND workout_id = $2 AND id = $3
-	FOR UPDATE`
-
-	err = tx.QueryRow(ctx, changeQuery, userID, workoutID, workoutSetID).Scan(&currentRevision)
-
+	var blockID string
+	err = tx.QueryRow(ctx, `
+		SELECT ws.revision, ws.workout_exercise_id::text
+		FROM workout_sets ws
+		JOIN workout_exercises we
+			ON we.user_id = ws.user_id
+			AND we.id = ws.workout_exercise_id
+		WHERE ws.user_id = $1 AND we.workout_id = $2 AND ws.id = $3
+		FOR UPDATE
+	`, userID, workoutID, workoutSetID).Scan(&currentRevision, &blockID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		http.Error(w, "Workout set not found", http.StatusNotFound)
 		return
@@ -457,34 +516,36 @@ func (app *application) updateWorkoutSet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var workoutSet legacyWorkoutSet
-
-	updateQuery := `UPDATE workout_sets
-	SET exercise_name = $1, reps = $2, weight_kg = $3, revision = revision + 1
-	WHERE user_id = $4 AND workout_id = $5 AND id = $6
-	RETURNING id::text, user_id, workout_id::text,
-    exercise_name, reps, weight_kg, created_at, revision`
-
-	err = tx.QueryRow(ctx, updateQuery,
-		request.ExerciseName,
-		request.Reps,
-		request.WeightKg,
-		userID,
-		workoutID,
-		workoutSetID,
-	).Scan(
+	var workoutSet WorkoutSet
+	err = tx.QueryRow(ctx, `
+		UPDATE workout_sets
+		SET reps = $1, weight_kg = $2, completed_at = $3, revision = revision + 1
+		WHERE user_id = $4 AND id = $5
+		RETURNING id::text, user_id, workout_exercise_id::text, position,
+			reps, weight_kg, completed_at, created_at, revision
+	`, request.Reps, request.WeightKg, request.CompletedAt, userID, workoutSetID).Scan(
 		&workoutSet.ID,
 		&workoutSet.UserID,
-		&workoutSet.WorkoutID,
-		&workoutSet.ExerciseName,
+		&workoutSet.WorkoutExerciseID,
+		&workoutSet.Position,
 		&workoutSet.Reps,
 		&workoutSet.WeightKg,
+		&workoutSet.CompletedAt,
 		&workoutSet.CreatedAt,
 		&workoutSet.Revision,
 	)
-
 	if err != nil {
-		log.Printf("failed workout set update transaction: %v", err)
+		log.Printf("update workout set: %v", err)
+		http.Error(w, "Could not update workout set", http.StatusInternalServerError)
+		return
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE workout_exercises
+		SET revision = revision + 1
+		WHERE user_id = $1 AND id = $2
+	`, userID, blockID); err != nil {
+		log.Printf("bump workout exercise revision for set update: %v", err)
 		http.Error(w, "Could not update workout set", http.StatusInternalServerError)
 		return
 	}
@@ -537,8 +598,4 @@ func (ws *WorkoutSet) normalizeTimestamps() {
 		completedAt := ws.CompletedAt.UTC()
 		ws.CompletedAt = &completedAt
 	}
-}
-
-func (ws *legacyWorkoutSet) normalizeTimestamps() {
-	ws.CreatedAt = ws.CreatedAt.UTC()
 }

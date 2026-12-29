@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -229,108 +230,105 @@ func TestCreateWorkoutConflictAndOwnershipDB(t *testing.T) {
 	}
 }
 
-func TestUpdateWorkoutSetConflictDB(t *testing.T) {
+func TestUpdateWorkoutSetDB(t *testing.T) {
 	pool := openTestPool(t)
 	app := &application{pool: pool}
 
-	workoutID := "44444444-4444-4444-8444-444444444444"
-	body := `{"id":"` + workoutID + `","name":"Push day","started_at":"2026-12-14T18:00:00Z"}`
-
-	rec1 := httptest.NewRecorder()
-	req1 := httptest.NewRequest(http.MethodPost, "/api/workouts", strings.NewReader(body))
-
-	app.createWorkout(rec1, req1)
-
-	if rec1.Code != http.StatusCreated {
-		t.Fatalf("first status = %d, want %d (body: %s)", rec1.Code, http.StatusCreated, rec1.Body.String())
-	}
-
-	var first Workout
-	if err := json.NewDecoder(rec1.Body).Decode(&first); err != nil {
-		t.Fatalf("decode first response: %v", err)
-	}
-
-	setBody := `{"exercise_name":"Bench press","reps":8,"weight_kg":60}`
-
-	rec2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodPost, "/api/workouts/"+first.ID+"/sets", strings.NewReader(setBody))
-	req2.SetPathValue("id", first.ID)
-	app.createWorkoutSet(rec2, req2)
-
-	if rec2.Code != http.StatusCreated {
-		t.Fatalf("create set status = %d, want %d (body: %s)", rec2.Code, http.StatusCreated, rec2.Body.String())
-	}
-
-	var firstSet legacyWorkoutSet
-	if err := json.NewDecoder(rec2.Body).Decode(&firstSet); err != nil {
-		t.Fatalf("decode set response: %v", err)
-	}
-
-	if firstSet.Revision != 1 {
-		t.Fatalf("workoutSet revision =  %d, want rev 1", firstSet.Revision)
-	}
-
-	updateBody := `{"exercise_name":"Bench press","reps":10,"weight_kg":62.5,"expected_revision":1}`
-	rec3 := httptest.NewRecorder()
-	req3 := httptest.NewRequest(http.MethodPut, "/api/workouts/"+first.ID+"/sets/"+firstSet.ID, strings.NewReader(updateBody))
-	req3.SetPathValue("id", first.ID)
-	req3.SetPathValue("setID", firstSet.ID)
-	app.updateWorkoutSet(rec3, req3)
-
-	if rec3.Code != http.StatusOK {
-		t.Fatalf("update set status = %d, want %d (body: %s)", rec3.Code, http.StatusOK, rec3.Body.String())
-	}
-
-	var updatedSet legacyWorkoutSet
-	if err := json.NewDecoder(rec3.Body).Decode(&updatedSet); err != nil {
-		t.Fatalf("decode set response: %v", err)
-	}
-
-	if updatedSet.ExerciseName != "Bench press" || updatedSet.Reps != 10 || updatedSet.WeightKg != 62.5 || updatedSet.Revision != 2 {
-		t.Fatalf("updated set = (%q, %d reps, %g kg, rev %d), want (%q, 10 reps, 62.5 kg, rev 2)", updatedSet.ExerciseName, updatedSet.Reps, updatedSet.WeightKg, updatedSet.Revision, "Bench press")
-	}
-
-	staleBody := `{"exercise_name":"Incline press","reps":5,"weight_kg":50,"expected_revision":1}`
-	rec4 := httptest.NewRecorder()
-	req4 := httptest.NewRequest(http.MethodPut, "/api/workouts/"+first.ID+"/sets/"+firstSet.ID, strings.NewReader(staleBody))
-	req4.SetPathValue("id", first.ID)
-	req4.SetPathValue("setID", firstSet.ID)
-	app.updateWorkoutSet(rec4, req4)
-
-	if rec4.Code != http.StatusConflict {
-		t.Fatalf("update set status = %d, want %d (body: %s)", rec4.Code, http.StatusConflict, rec4.Body.String())
-	}
-
-	wantBody := "Workout set has changed; reload and try again\n"
-	if rec4.Body.String() != wantBody {
-		t.Fatalf("set conflict body = %q, want %q", rec4.Body.String(), wantBody)
-	}
+	workoutID := "11111111-1111-4111-8111-111111111111"
+	secondWorkoutID := "22222222-2222-4222-8222-222222222222"
+	otherWorkoutID := "33333333-3333-4333-8333-333333333333"
+	blockID := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	otherBlockID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	setID := "44444444-4444-4444-8444-444444444444"
+	otherSetID := "55555555-5555-4555-8555-555555555555"
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	var workoutSet legacyWorkoutSet
-	var eventCount, lastSequence int
-	if err := pool.QueryRow(ctx, "SELECT exercise_name, reps, weight_kg, revision FROM workout_sets WHERE id = $1", firstSet.ID).Scan(&workoutSet.ExerciseName, &workoutSet.Reps, &workoutSet.WeightKg, &workoutSet.Revision); err != nil {
-		t.Fatalf("read workout set: %v", err)
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workouts (id, user_id, name, started_at)
+		VALUES ($1, 'local-dev', 'Push day', now()),
+			($2, 'local-dev', 'Pull day', now()),
+			($3, 'other-user', 'Private', now())`,
+		workoutID, secondWorkoutID, otherWorkoutID,
+	); err != nil {
+		t.Fatalf("insert workouts: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workout_exercises (id, user_id, workout_id, preset_exercise_id, position)
+		SELECT b.id, b.user_id, b.workout_id, (SELECT id FROM preset_exercises ORDER BY name LIMIT 1), 1
+		FROM (VALUES
+			($1::uuid, 'local-dev', $3::uuid),
+			($2::uuid, 'other-user', $4::uuid)
+		) AS b (id, user_id, workout_id)`,
+		blockID, otherBlockID, workoutID, otherWorkoutID,
+	); err != nil {
+		t.Fatalf("insert workout exercises: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workout_sets (id, user_id, workout_exercise_id, position, reps, weight_kg)
+		VALUES ($1, 'local-dev', $3, 1, 10, 60), ($2, 'other-user', $4, 1, 5, 100)`,
+		setID, otherSetID, blockID, otherBlockID,
+	); err != nil {
+		t.Fatalf("insert workout sets: %v", err)
 	}
 
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) from change_log").Scan(&eventCount); err != nil {
-		t.Fatalf("count change_log: %v", err)
+	update := func(workoutID, setID, body string, wantStatus int) *httptest.ResponseRecorder {
+		t.Helper()
+		return doJSON(t, app.updateWorkoutSet, http.MethodPut, "/api/workouts/"+workoutID+"/sets/"+setID,
+			body, map[string]string{"id": workoutID, "setID": setID}, wantStatus)
 	}
 
-	if err := pool.QueryRow(ctx, "SELECT last_sequence FROM user_change_counters WHERE user_id = $1", "local-dev").Scan(&lastSequence); err != nil {
-		t.Fatalf("read counter: %v", err)
+	completedAt := time.Date(2026, 12, 29, 18, 5, 0, 0, time.UTC)
+	completed := decodeBody[WorkoutSet](t, update(workoutID, setID,
+		`{"reps":8,"weight_kg":62.5,"completed_at":"2026-12-29T18:05:00Z","expected_revision":1}`, http.StatusOK))
+	if completed.WorkoutExerciseID != blockID || completed.Position != 1 || completed.Revision != 2 ||
+		completed.Reps == nil || *completed.Reps != 8 || completed.WeightKg == nil || *completed.WeightKg != 62.5 ||
+		completed.CompletedAt == nil || !completed.CompletedAt.Equal(completedAt) {
+		t.Fatalf("completed set = %+v, want position 1, revision 2, 8 reps, 62.5 kg, completed at %s", completed, completedAt)
 	}
 
-	if workoutSet.ExerciseName != "Bench press" || workoutSet.Reps != 10 || workoutSet.WeightKg != 62.5 || workoutSet.Revision != 2 {
-		t.Fatalf("updated set = (%q, %d reps, %g kg, rev %d), want (%q, 10 reps, 62.5 kg, rev 2)", workoutSet.ExerciseName, workoutSet.Reps, workoutSet.WeightKg, workoutSet.Revision, "Bench press")
+	// Unchecking clears the time but keeps the values.
+	unchecked := decodeBody[WorkoutSet](t, update(workoutID, setID,
+		`{"reps":8,"weight_kg":62.5,"completed_at":null,"expected_revision":2}`, http.StatusOK))
+	if unchecked.Revision != 3 || unchecked.Reps == nil || *unchecked.Reps != 8 || unchecked.CompletedAt != nil {
+		t.Fatalf("unchecked set = %+v, want revision 3, 8 reps, not completed", unchecked)
 	}
 
-	if eventCount != 3 || lastSequence != 3 {
-		t.Fatalf("change_log count %v, last sequence count %v, want 3, 3", eventCount, lastSequence)
+	assertTwoUpdates := func(after string) {
+		t.Helper()
+		var setRevision, blockRevision, lastSequence int64
+		var reps, updateEvents int
+		if err := pool.QueryRow(ctx, `SELECT
+			(SELECT revision FROM workout_sets WHERE id = $1),
+			(SELECT reps FROM workout_sets WHERE id = $1),
+			(SELECT revision FROM workout_exercises WHERE id = $2),
+			(SELECT last_sequence FROM user_change_counters WHERE user_id = 'local-dev'),
+			(SELECT COUNT(*) FROM change_log WHERE entity_type = 'workout_set' AND operation = 'update')`, setID, blockID,
+		).Scan(&setRevision, &reps, &blockRevision, &lastSequence, &updateEvents); err != nil {
+			t.Fatalf("read counters after %s: %v", after, err)
+		}
+		if setRevision != 3 || reps != 8 || blockRevision != 3 || lastSequence != 2 || updateEvents != 2 {
+			t.Fatalf("after %s: set revision=%d reps=%d block revision=%d last_sequence=%d update events=%d, want 3, 8, 3, 2, 2",
+				after, setRevision, reps, blockRevision, lastSequence, updateEvents)
+		}
 	}
+	assertTwoUpdates("two updates")
 
+	rejected := []struct {
+		name, workoutID, setID string
+		revision               int
+		wantStatus             int
+	}{
+		{"stale revision", workoutID, setID, 1, http.StatusConflict},
+		{"other user's set", otherWorkoutID, otherSetID, 1, http.StatusNotFound},
+		{"other user's set through own workout", workoutID, otherSetID, 1, http.StatusNotFound},
+		{"own set through wrong workout", secondWorkoutID, setID, 3, http.StatusNotFound},
+	}
+	for _, tc := range rejected {
+		update(tc.workoutID, tc.setID, fmt.Sprintf(`{"reps":1,"weight_kg":1,"expected_revision":%d}`, tc.revision), tc.wantStatus)
+		assertTwoUpdates(tc.name)
+	}
 }
 
 func TestListExercisesDB(t *testing.T) {
@@ -1107,9 +1105,10 @@ func TestCreateWorkoutSetDB(t *testing.T) {
 			body, map[string]string{"id": workoutID}, wantStatus)
 	}
 
-	filled := decodeBody[WorkoutSet](t, create(workoutID,
-		`{"workout_exercise_id":"`+blockID+`","reps":10,"weight_kg":60}`, http.StatusCreated))
-	if filled.WorkoutExerciseID != blockID || filled.Position != 1 || filled.Revision != 1 ||
+	setID := "44444444-4444-4444-8444-444444444444"
+	filledBody := `{"id":"` + setID + `","workout_exercise_id":"` + blockID + `","reps":10,"weight_kg":60}`
+	filled := decodeBody[WorkoutSet](t, create(workoutID, filledBody, http.StatusCreated))
+	if filled.ID != setID || filled.WorkoutExerciseID != blockID || filled.Position != 1 || filled.Revision != 1 ||
 		filled.Reps == nil || *filled.Reps != 10 || filled.WeightKg == nil || *filled.WeightKg != 60 || filled.CompletedAt != nil {
 		t.Fatalf("filled set = %+v, want position 1, revision 1, 10 reps, 60 kg, not completed", filled)
 	}
@@ -1123,21 +1122,41 @@ func TestCreateWorkoutSetDB(t *testing.T) {
 	assertTwoCreates := func(after string) {
 		t.Helper()
 		var blockRevision, lastSequence int64
-		var sets, createEvents int
+		var sets, createEvents, operations int
 		if err := pool.QueryRow(ctx, `SELECT
 			(SELECT revision FROM workout_exercises WHERE id = $1),
 			(SELECT last_sequence FROM user_change_counters WHERE user_id = 'local-dev'),
-			(SELECT COUNT(*) FROM workout_sets),
-			(SELECT COUNT(*) FROM change_log WHERE entity_type = 'workout_set' AND operation = 'create')`, blockID,
-		).Scan(&blockRevision, &lastSequence, &sets, &createEvents); err != nil {
+			(SELECT COUNT(*) FROM workout_sets WHERE user_id = 'local-dev'),
+			(SELECT COUNT(*) FROM change_log WHERE entity_type = 'workout_set' AND operation = 'create'),
+			(SELECT COUNT(*) FROM processed_operations)`, blockID,
+		).Scan(&blockRevision, &lastSequence, &sets, &createEvents, &operations); err != nil {
 			t.Fatalf("read counters after %s: %v", after, err)
 		}
-		if blockRevision != 3 || lastSequence != 2 || sets != 2 || createEvents != 2 {
-			t.Fatalf("after %s: block revision=%d last_sequence=%d sets=%d create events=%d, want 3, 2, 2, 2",
-				after, blockRevision, lastSequence, sets, createEvents)
+		if blockRevision != 3 || lastSequence != 2 || sets != 2 || createEvents != 2 || operations != 1 {
+			t.Fatalf("after %s: block revision=%d last_sequence=%d sets=%d create events=%d operations=%d, want 3, 2, 2, 2, 1",
+				after, blockRevision, lastSequence, sets, createEvents, operations)
 		}
 	}
 	assertTwoCreates("two creates")
+
+	retried := decodeBody[WorkoutSet](t, create(workoutID, filledBody, http.StatusOK))
+	if retried.ID != filled.ID || retried.Position != filled.Position {
+		t.Fatalf("retry = (id=%s pos=%d), want (id=%s pos=%d)", retried.ID, retried.Position, filled.ID, filled.Position)
+	}
+	assertTwoCreates("idempotent retry")
+
+	create(workoutID, `{"id":"`+setID+`","workout_exercise_id":"`+blockID+`","reps":12,"weight_kg":60}`, http.StatusConflict)
+	assertTwoCreates("payload conflict")
+
+	otherSetID := "55555555-5555-4555-8555-555555555555"
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workout_sets (id, user_id, workout_exercise_id, position)
+		VALUES ($1, 'other-user', $2, 1)`, otherSetID, otherBlockID,
+	); err != nil {
+		t.Fatalf("insert other user's set: %v", err)
+	}
+	create(workoutID, `{"id":"`+otherSetID+`","workout_exercise_id":"`+blockID+`"}`, http.StatusConflict)
+	assertTwoCreates("ownership conflict")
 
 	rejected := []struct {
 		name, workoutID, blockID string

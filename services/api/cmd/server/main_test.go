@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHealthHandler(t *testing.T) {
@@ -150,85 +151,33 @@ func TestCreateWorkoutSetRequestValidate(t *testing.T) {
 }
 
 func TestUpdateWorkoutSetRequestValidate(t *testing.T) {
-	type testCase struct {
+	const completeError = "reps and weight are required to complete a set"
+	const revisionError = "expected revision must be greater than zero"
+	completedAt := new(time.Date(2026, 12, 29, 18, 5, 0, 0, time.UTC))
+
+	tests := []struct {
 		name      string
 		request   UpdateWorkoutSetRequest
-		wantName  string
 		wantError string
-	}
-
-	tests := []testCase{
-		{
-			name: "valid and trimmed",
-			request: UpdateWorkoutSetRequest{
-				legacyWorkoutSetRequest: legacyWorkoutSetRequest{
-					ExerciseName: "   Bench press   ",
-					Reps:         8,
-					WeightKg:     22.5,
-				},
-				ExpectedRevision: 1,
-			},
-			wantName:  "Bench press",
-			wantError: "",
-		},
-		{
-			name: "zero revision",
-			request: UpdateWorkoutSetRequest{
-				legacyWorkoutSetRequest: legacyWorkoutSetRequest{
-					ExerciseName: "Bench press",
-					Reps:         8,
-					WeightKg:     22.5,
-				},
-				ExpectedRevision: 0,
-			},
-			wantError: "expected revision must be greater than zero",
-		},
-		{
-			name: "negative revision",
-			request: UpdateWorkoutSetRequest{
-				legacyWorkoutSetRequest: legacyWorkoutSetRequest{
-					ExerciseName: "Bench press",
-					Reps:         8,
-					WeightKg:     22.5,
-				},
-				ExpectedRevision: -1,
-			},
-			wantError: "expected revision must be greater than zero",
-		},
-		{
-			name: "blank exercise name",
-			request: UpdateWorkoutSetRequest{
-				legacyWorkoutSetRequest: legacyWorkoutSetRequest{
-					ExerciseName: "",
-					Reps:         8,
-					WeightKg:     22.5,
-				},
-				ExpectedRevision: 1,
-			},
-			wantError: "exercise name is required",
-		},
+	}{
+		{"completed", UpdateWorkoutSetRequest{new(8), new(60.0), completedAt, 1}, ""},
+		{"completed with zero weight", UpdateWorkoutSetRequest{new(8), new(0.0), completedAt, 1}, ""},
+		{"unchecked and blank", UpdateWorkoutSetRequest{nil, nil, nil, 1}, ""},
+		{"completed without reps", UpdateWorkoutSetRequest{nil, new(60.0), completedAt, 1}, completeError},
+		{"completed without weight", UpdateWorkoutSetRequest{new(8), nil, completedAt, 1}, completeError},
+		{"zero reps", UpdateWorkoutSetRequest{new(0), new(60.0), nil, 1}, "reps must be greater than zero"},
+		{"zero revision", UpdateWorkoutSetRequest{new(8), new(60.0), nil, 0}, revisionError},
+		{"negative revision", UpdateWorkoutSetRequest{new(8), new(60.0), nil, -1}, revisionError},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			request := tc.request
-			err := request.validate()
-
-			if tc.wantError == "" {
-				if err != nil {
-					t.Fatalf("expected no error, got: %v", err)
-				}
-				if tc.wantName != request.ExerciseName {
-					t.Fatalf("expected %q, got %q", tc.wantName, request.ExerciseName)
-				}
-			} else {
-				if err == nil {
-					t.Fatalf("expected error %q, got nil", tc.wantError)
-				}
-
-				if err.Error() != tc.wantError {
-					t.Fatalf("expected error %q, got %q", tc.wantError, err.Error())
-				}
+			got := ""
+			if err := tc.request.validate(); err != nil {
+				got = err.Error()
+			}
+			if got != tc.wantError {
+				t.Fatalf("error = %q, want %q", got, tc.wantError)
 			}
 		})
 	}
@@ -334,56 +283,56 @@ func TestUpdateWorkoutSetRejectsInvalidInput(t *testing.T) {
 			name:     "extra JSON value",
 			id:       "00000000-0000-0000-0000-000000000001",
 			setID:    "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":"Bench press","reps":8,"weight_kg":22.5, "expected_revision":1} {}`,
+			body:     `{"reps":8,"weight_kg":22.5, "expected_revision":1} {}`,
 			wantBody: "Request body must contain a single JSON value\n",
 		},
 		{
 			name:     "invalid workout ID",
 			id:       "not-a-uuid",
 			setID:    "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":"Bench press","reps":8,"weight_kg":22.5, "expected_revision":1}`,
+			body:     `{"reps":8,"weight_kg":22.5, "expected_revision":1}`,
 			wantBody: "Invalid workout ID\n",
 		},
 		{
 			name:     "invalid set ID",
 			id:       "00000000-0000-0000-0000-000000000001",
 			setID:    "not-a-uuid",
-			body:     `{"exercise_name":"Bench press","reps":8,"weight_kg":22.5, "expected_revision":1}`,
+			body:     `{"reps":8,"weight_kg":22.5, "expected_revision":1}`,
 			wantBody: "Invalid workout set ID\n",
 		},
 		{
 			name:     "malformed JSON",
 			id:       "00000000-0000-0000-0000-000000000001",
 			setID:    "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":`,
+			body:     `{"reps":`,
 			wantBody: "Invalid request body\n",
 		},
 		{
 			name:     "unknown fields",
 			id:       "00000000-0000-0000-0000-000000000001",
 			setID:    "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":"Bench press","reps":8,"weight_kg":22.5, "expected_revision":1, "extra": true}`,
+			body:     `{"reps":8,"weight_kg":22.5, "expected_revision":1, "extra": true}`,
 			wantBody: "Invalid request body\n",
 		},
 		{
 			name:     "oversized body",
 			id:       "00000000-0000-0000-0000-000000000001",
 			setID:    "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":"` + strings.Repeat("x", 1024*1024) + `","reps":8,"weight_kg":22.5, "expected_revision":1}`,
+			body:     `{"completed_at":"` + strings.Repeat("x", 1024*1024) + `","reps":8,"weight_kg":22.5, "expected_revision":1}`,
 			wantBody: "Invalid request body\n",
 		},
 		{
 			name:     "missing expected_revision",
 			id:       "00000000-0000-0000-0000-000000000001",
 			setID:    "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":"Bench press","reps":8,"weight_kg":22.5}`,
+			body:     `{"reps":8,"weight_kg":22.5}`,
 			wantBody: "expected revision must be greater than zero\n",
 		},
 		{
 			name:     "zero reps",
 			id:       "00000000-0000-0000-0000-000000000001",
 			setID:    "00000000-0000-0000-0000-000000000001",
-			body:     `{"exercise_name":"Bench press","reps":0,"weight_kg":22.5, "expected_revision":1}`,
+			body:     `{"reps":0,"weight_kg":22.5, "expected_revision":1}`,
 			wantBody: "reps must be greater than zero\n",
 		},
 	}

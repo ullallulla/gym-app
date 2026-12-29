@@ -7,18 +7,16 @@ Updated: 2026-12-29.
 - Milestone 1 editing/conflict recovery is complete.
 - Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), exercise library endpoints + DB tests (`exercises.go`, `db_test.go`), and `GET`/`POST`/`PUT .../order` workout exercise endpoints (`workout_exercises.go`, `main.go`).
 
-## Active exercise — `workout_sets` API (`services/api/cmd/server/workout_sets.go`)
+## Active exercise — review `workout_sets` API (`services/api/cmd/server/workout_sets.go`)
 
-- **Done:** `listWorkoutSets` and `createWorkoutSet` use blocks. User wrote the lock, next-position, and block-revision SQL; agent wired it and wrote the DB tests. Update still uses `legacyWorkoutSet`/`legacyWorkoutSetRequest` and fails.
-- **Next (user):** Review `createWorkoutSet`; answer: if step 4 failed, would the inserted set remain?
-- **Then:** Set update in small steps (find the set through its block, `completed_at`, block revision bump), then rewrite `TestUpdateWorkoutSetConflictDB` and remove the legacy types. Agent adds idempotent client IDs to set creation (`processed_operations`).
-- User prefers one small case at a time, with concrete example rows or pictures and a skeleton. Watch for: a block's ID is `id` in `workout_exercises`, `workout_exercise_id` in `workout_sets`.
-- Note: `TestUpdateWorkoutSetConflictDB` expects the pre-migration-7 `workout_sets` schema until the queued `workout_sets` update; run other DB tests with `-run`.
+- **Done:** list, create (with idempotent client IDs), and update use blocks, with DB tests. User wrote the core SQL and explained rollback and revision conflicts; agent wrote the rest.
+- **Next (user):** Answer: a create succeeded, the set was then edited to 12 reps, and the original create (10 reps) is retried. Which status and reps come back, and why?
+- **Then (agent):** Start the web UI, one reviewable slice at a time. First slice: show blocks and their sets.
+- User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
 
 ## Queued next steps
 
-1. User-led: update `workout_sets` API (and `TestUpdateWorkoutSetConflictDB`) for blocks, positions, nullable kg/reps, `completed_at`, and block revision bumps.
-2. Agent-led: update web UI for exercise chooser, blocks, completion checkmarks, prefilling, and reordering.
+1. Agent-led web UI: exercise chooser, blocks, completion checkmarks (`completed_at` from the device clock), prefilling, reordering, and client-generated set IDs. `apps/web/src/workoutSets.ts` still uses the old set format.
 
 ## Essential constraints
 
@@ -28,7 +26,7 @@ Updated: 2026-12-29.
 
 ## Latest verification
 
-- 2026-12-29: `gofmt`, `go vet`, and all Go tests except `TestUpdateWorkoutSetConflictDB` passed against `gym_app_test` (agent-run).
+- 2026-12-29: `gofmt`, `go vet`, and all Go tests passed against `gym_app_test` (agent-run).
 - 2026-12-17, user-reported: exercise list/create/update DB tests passed.
 
 ## Startup
