@@ -40,6 +40,41 @@ func openTestPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+func doJSON(t *testing.T,
+	handler http.HandlerFunc,
+	method, path, body string,
+	pathValues map[string]string,
+	wantStatus int,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+
+	for name, value := range pathValues {
+		req.SetPathValue(name, value)
+	}
+
+	handler(rec, req)
+
+	if rec.Code != wantStatus {
+		t.Fatalf("%s %s: status = %d, want %d (body: %s)",
+			method, path, rec.Code, wantStatus, rec.Body.String())
+	}
+	return rec
+}
+
+func decodeBody[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+	t.Helper()
+
+	var v T
+
+	if err := json.NewDecoder(rec.Body).Decode(&v); err != nil {
+		t.Fatalf("decode %T response: %v", v, err)
+	}
+
+	return v
+}
+
 func TestCreateWorkoutIdempotentRetryDB(t *testing.T) {
 	pool := openTestPool(t)
 	app := &application{pool: pool}
@@ -226,7 +261,7 @@ func TestUpdateWorkoutSetConflictDB(t *testing.T) {
 		t.Fatalf("create set status = %d, want %d (body: %s)", rec2.Code, http.StatusCreated, rec2.Body.String())
 	}
 
-	var firstSet WorkoutSet
+	var firstSet legacyWorkoutSet
 	if err := json.NewDecoder(rec2.Body).Decode(&firstSet); err != nil {
 		t.Fatalf("decode set response: %v", err)
 	}
@@ -246,7 +281,7 @@ func TestUpdateWorkoutSetConflictDB(t *testing.T) {
 		t.Fatalf("update set status = %d, want %d (body: %s)", rec3.Code, http.StatusOK, rec3.Body.String())
 	}
 
-	var updatedSet WorkoutSet
+	var updatedSet legacyWorkoutSet
 	if err := json.NewDecoder(rec3.Body).Decode(&updatedSet); err != nil {
 		t.Fatalf("decode set response: %v", err)
 	}
@@ -274,7 +309,7 @@ func TestUpdateWorkoutSetConflictDB(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	var workoutSet WorkoutSet
+	var workoutSet legacyWorkoutSet
 	var eventCount, lastSequence int
 	if err := pool.QueryRow(ctx, "SELECT exercise_name, reps, weight_kg, revision FROM workout_sets WHERE id = $1", firstSet.ID).Scan(&workoutSet.ExerciseName, &workoutSet.Reps, &workoutSet.WeightKg, &workoutSet.Revision); err != nil {
 		t.Fatalf("read workout set: %v", err)
@@ -707,22 +742,13 @@ func TestCreateAndListWorkoutExercisesDB(t *testing.T) {
 	); err != nil {
 		t.Fatalf("read preset exercises %v", err)
 	}
+	exercisesPath := "/api/workouts/" + workoutID + "/exercises"
+	pathValues := map[string]string{"id": workoutID}
+
 	block1ID := "33333333-3333-4333-8333-333333333333"
 	body1 := `{"id":"` + block1ID + `", "preset_exercise_id":"` + preset.ID + `"}`
-	rec1 := httptest.NewRecorder()
-	req1 := httptest.NewRequest(http.MethodPost, "/api/workouts/"+workoutID+"/exercises", strings.NewReader(body1))
-	req1.SetPathValue("id", workoutID)
-
-	app.createWorkoutExercise(rec1, req1)
-
-	if rec1.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want %d (body: %s)", rec1.Code, http.StatusCreated, rec1.Body.String())
-	}
-
-	var block1 WorkoutExercise
-	if err := json.NewDecoder(rec1.Body).Decode(&block1); err != nil {
-		t.Fatalf("decode workout exercise response: %v", err)
-	}
+	rec1 := doJSON(t, app.createWorkoutExercise, http.MethodPost, exercisesPath, body1, pathValues, http.StatusCreated)
+	block1 := decodeBody[WorkoutExercise](t, rec1)
 
 	if block1.ID != block1ID || block1.WorkoutID != workoutID || block1.Position != 1 || block1.Revision != 1 || block1.ExerciseName != preset.Name {
 		t.Fatalf(
@@ -737,20 +763,8 @@ func TestCreateAndListWorkoutExercisesDB(t *testing.T) {
 
 	block2ID := "44444444-4444-4444-8444-444444444444"
 	body2 := `{"id":"` + block2ID + `", "custom_exercise_id":"` + customID + `"}`
-	rec2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodPost, "/api/workouts/"+workoutID+"/exercises", strings.NewReader(body2))
-	req2.SetPathValue("id", workoutID)
-
-	app.createWorkoutExercise(rec2, req2)
-
-	if rec2.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want %d (body: %s)", rec2.Code, http.StatusCreated, rec2.Body.String())
-	}
-
-	var block2 WorkoutExercise
-	if err := json.NewDecoder(rec2.Body).Decode(&block2); err != nil {
-		t.Fatalf("decode workout exercise response: %v", err)
-	}
+	rec2 := doJSON(t, app.createWorkoutExercise, http.MethodPost, exercisesPath, body2, pathValues, http.StatusCreated)
+	block2 := decodeBody[WorkoutExercise](t, rec2)
 
 	if block2.ID != block2ID || block2.Position != 2 || block2.Revision != 1 || block2.ExerciseName != "Cable fly" {
 		t.Fatalf("block2 = (id=%s pos=%d rev=%d name=%q), want (id=%s pos=2 rev=1 name=%q)",
@@ -762,23 +776,10 @@ func TestCreateAndListWorkoutExercisesDB(t *testing.T) {
 		t.Fatalf("block2 exercise refs = (preset=%v, custom=%v), want (preset=nil, custom=%s)", block2.PresetExerciseID, block2.CustomExerciseID, customID)
 	}
 
-	// block3ID := "55555555-5555-4555-8555-555555555555"
 	body3 := `{"preset_exercise_id":"` + preset.ID + `"}`
 
-	rec3 := httptest.NewRecorder()
-	req3 := httptest.NewRequest(http.MethodPost, "/api/workouts/"+workoutID+"/exercises", strings.NewReader(body3))
-	req3.SetPathValue("id", workoutID)
-
-	app.createWorkoutExercise(rec3, req3)
-
-	if rec3.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want %d (body: %s)", rec3.Code, http.StatusCreated, rec3.Body.String())
-	}
-
-	var block3 WorkoutExercise
-	if err := json.NewDecoder(rec3.Body).Decode(&block3); err != nil {
-		t.Fatalf("decode workout exercise response: %v", err)
-	}
+	rec3 := doJSON(t, app.createWorkoutExercise, http.MethodPost, exercisesPath, body3, pathValues, http.StatusCreated)
+	block3 := decodeBody[WorkoutExercise](t, rec3)
 
 	if block3.ID == "" || block3.ID == block1.ID || block3.Position != 3 || block3.Revision != 1 || block3.ExerciseName != preset.Name {
 		t.Fatalf("block3 = (id=%s pos=%d rev=%d name=%q), want (new id != %s pos=3 rev=1 name=%q)",
@@ -790,4 +791,278 @@ func TestCreateAndListWorkoutExercisesDB(t *testing.T) {
 		t.Fatalf("block3 exercise refs = (preset=%v, custom=%v), want (preset=%s, custom=nil)", block3.PresetExerciseID, block3.CustomExerciseID, preset.ID)
 	}
 
+	assertUnchanged := func(after string) {
+		t.Helper()
+		var workoutRevision, lastSequence int64
+		var createEvents, operations int
+		if err := pool.QueryRow(ctx, `SELECT
+			(SELECT revision FROM workouts WHERE id = $1),
+			(SELECT last_sequence FROM user_change_counters WHERE user_id = $2),
+			(SELECT COUNT(*) FROM change_log WHERE entity_type = 'workout_exercise' AND operation = 'create'),
+			(SELECT COUNT(*) FROM processed_operations)`, workoutID, "local-dev",
+		).Scan(&workoutRevision, &lastSequence, &createEvents, &operations); err != nil {
+			t.Fatalf("read counters after %s: %v", after, err)
+		}
+		if workoutRevision != 4 || lastSequence != 3 || createEvents != 3 || operations != 2 {
+			t.Fatalf("after %s: workout revision=%d last_sequence=%d create events=%d operations=%d, want 4, 3, 3, 2",
+				after, workoutRevision, lastSequence, createEvents, operations)
+		}
+	}
+	assertUnchanged("three creates")
+
+	retryRec := doJSON(t, app.createWorkoutExercise, http.MethodPost, exercisesPath, body1, pathValues, http.StatusOK)
+	retried := decodeBody[WorkoutExercise](t, retryRec)
+
+	if retried.ID != block1.ID || retried.Position != block1.Position {
+		t.Fatalf("retry = (id=%s pos=%d), want (id=%s pos=%d)",
+			retried.ID, retried.Position, block1.ID, block1.Position)
+	}
+
+	assertUnchanged("idempotent retry")
+
+	conflictBody := `{"id":"` + block1ID + `", "custom_exercise_id":"` + customID + `"}`
+	doJSON(t, app.createWorkoutExercise, http.MethodPost, exercisesPath, conflictBody, pathValues, http.StatusConflict)
+	assertUnchanged("payload conflict")
+
+	otherWorkoutID := "88888888-8888-4888-8888-888888888888"
+	otherBlockID := "99999999-9999-4999-8999-999999999999"
+
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workouts (name, id, user_id, started_at)
+		VALUES ($1, $2, $3, $4)`, "Push day", otherWorkoutID, "other-user", "2026-12-20T18:00:00Z",
+	); err != nil {
+		t.Fatalf("insert other user's workout: %v", err)
+	}
+
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workout_exercises (id, user_id, workout_id, preset_exercise_id, position)
+		VALUES ($1, $2, $3, $4, $5 )`, otherBlockID, "other-user", otherWorkoutID, preset.ID, 1,
+	); err != nil {
+		t.Fatalf("insert other user's block: %v", err)
+	}
+
+	otherReqBody := `{"id":"` + otherBlockID + `", "preset_exercise_id":"` + preset.ID + `"}`
+	doJSON(t, app.createWorkoutExercise, http.MethodPost, exercisesPath, otherReqBody, pathValues, http.StatusConflict)
+	assertUnchanged("ownership conflict")
+
+	archivedID := "66666666-6666-4666-8666-666666666666"
+	otherUserID := "77777777-7777-4777-8777-777777777777"
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO custom_exercises (id, user_id, name, archived_at)
+		VALUES ($1, 'local-dev', 'Archived fly', now()), ($2, 'other-user', 'Other fly', NULL)`,
+		archivedID, otherUserID,
+	); err != nil {
+		t.Fatalf("insert unavailable exercises: %v", err)
+	}
+	for name, exerciseID := range map[string]string{
+		"archived exercise":   archivedID,
+		"other user exercise": otherUserID,
+	} {
+		body := `{"custom_exercise_id":"` + exerciseID + `"}`
+		doJSON(t, app.createWorkoutExercise, http.MethodPost, exercisesPath, body, pathValues, http.StatusNotFound)
+		assertUnchanged(name)
+	}
+
+	doJSON(t, app.updateCustomExercise, http.MethodPut, "/api/custom-exercises/"+customID,
+		`{"name":"Incline cable fly","expected_revision":1}`, map[string]string{"id": customID}, http.StatusOK)
+
+	listRec := doJSON(t, app.listWorkoutExercises, http.MethodGet, exercisesPath, "", pathValues, http.StatusOK)
+	blocks := decodeBody[[]WorkoutExercise](t, listRec)
+
+	wantIDs := []string{block1.ID, block2.ID, block3.ID}
+	wantNames := []string{preset.Name, "Incline cable fly", preset.Name}
+	if len(blocks) != len(wantIDs) {
+		t.Fatalf("listed %d blocks, want %d", len(blocks), len(wantIDs))
+	}
+	for i, block := range blocks {
+		if block.ID != wantIDs[i] || block.ExerciseName != wantNames[i] || block.Position != i+1 {
+			t.Fatalf("blocks[%d] = (id=%s name=%q pos=%d), want (id=%s name=%q pos=%d)",
+				i, block.ID, block.ExerciseName, block.Position, wantIDs[i], wantNames[i], i+1)
+		}
+	}
+}
+
+func TestReorderWorkoutExercisesDB(t *testing.T) {
+	pool := openTestPool(t)
+	app := &application{pool: pool}
+
+	workoutID := "11111111-1111-4111-8111-111111111111"
+	otherWorkoutID := "22222222-2222-4222-8222-222222222222"
+	blockA := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	blockB := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	blockC := "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	otherBlock := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workouts (id, user_id, name, started_at)
+		VALUES ($1, 'local-dev', 'Push day', now()), ($2, 'other-user', 'Private', now())`,
+		workoutID, otherWorkoutID,
+	); err != nil {
+		t.Fatalf("insert workouts: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workout_exercises (id, user_id, workout_id, preset_exercise_id, position)
+		SELECT b.id, b.user_id, b.workout_id, (SELECT id FROM preset_exercises ORDER BY name LIMIT 1), b.position
+		FROM (VALUES
+			($1::uuid, 'local-dev', $5::uuid, 1),
+			($2::uuid, 'local-dev', $5::uuid, 2),
+			($3::uuid, 'local-dev', $5::uuid, 3),
+			($4::uuid, 'other-user', $6::uuid, 1)
+		) AS b (id, user_id, workout_id, position)`,
+		blockA, blockB, blockC, otherBlock, workoutID, otherWorkoutID,
+	); err != nil {
+		t.Fatalf("insert workout exercises: %v", err)
+	}
+
+	reorder := func(id string, revision int64, blockIDs []string, wantStatus int) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(ReorderWorkoutExercisesRequest{ExerciseIDs: blockIDs, ExpectedRevision: revision})
+		if err != nil {
+			t.Fatalf("encode reorder request: %v", err)
+		}
+		return doJSON(t, app.reorderWorkoutExercises, http.MethodPut, "/api/workouts/"+id+"/exercises/order",
+			string(body), map[string]string{"id": id}, wantStatus)
+	}
+
+	// Every block moves to a new position, so each block revision goes from 1 to 2.
+	newOrder := []string{blockC, blockA, blockB}
+
+	assertReorderedOnce := func(after string) {
+		t.Helper()
+		var workoutRevision, lastSequence int64
+		var reorderEvents int
+		if err := pool.QueryRow(ctx, `SELECT
+			(SELECT revision FROM workouts WHERE id = $1),
+			(SELECT last_sequence FROM user_change_counters WHERE user_id = 'local-dev'),
+			(SELECT COUNT(*) FROM change_log WHERE entity_type = 'workout' AND operation = 'reorder')`, workoutID,
+		).Scan(&workoutRevision, &lastSequence, &reorderEvents); err != nil {
+			t.Fatalf("read counters after %s: %v", after, err)
+		}
+		if workoutRevision != 2 || lastSequence != 1 || reorderEvents != 1 {
+			t.Fatalf("after %s: workout revision=%d last_sequence=%d reorder events=%d, want 2, 1, 1",
+				after, workoutRevision, lastSequence, reorderEvents)
+		}
+
+		listRec := doJSON(t, app.listWorkoutExercises, http.MethodGet, "/api/workouts/"+workoutID+"/exercises",
+			"", map[string]string{"id": workoutID}, http.StatusOK)
+		blocks := decodeBody[[]WorkoutExercise](t, listRec)
+		if len(blocks) != len(newOrder) {
+			t.Fatalf("after %s: listed %d blocks, want %d", after, len(blocks), len(newOrder))
+		}
+		for i, block := range blocks {
+			if block.ID != newOrder[i] || block.Position != i+1 || block.Revision != 2 {
+				t.Fatalf("after %s: blocks[%d] = (id=%s pos=%d rev=%d), want (id=%s pos=%d rev=2)",
+					after, i, block.ID, block.Position, block.Revision, newOrder[i], i+1)
+			}
+		}
+	}
+
+	response := decodeBody[ReorderWorkoutExercisesResponse](t, reorder(workoutID, 1, newOrder, http.StatusOK))
+	if response.WorkoutRevision != 2 || len(response.Exercises) != 3 {
+		t.Fatalf("response = (revision=%d exercises=%d), want (2, 3)", response.WorkoutRevision, len(response.Exercises))
+	}
+	assertReorderedOnce("reorder")
+
+	rejected := []struct {
+		name       string
+		workoutID  string
+		revision   int64
+		blockIDs   []string
+		wantStatus int
+	}{
+		{"stale revision", workoutID, 1, []string{blockA, blockB, blockC}, http.StatusConflict},
+		{"missing block", workoutID, 2, []string{blockA, blockB}, http.StatusBadRequest},
+		{"extra block from other user", workoutID, 2, []string{blockA, blockB, blockC, otherBlock}, http.StatusBadRequest},
+		{"other user's workout", otherWorkoutID, 1, []string{otherBlock}, http.StatusNotFound},
+	}
+	for _, tc := range rejected {
+		reorder(tc.workoutID, tc.revision, tc.blockIDs, tc.wantStatus)
+		assertReorderedOnce(tc.name)
+	}
+}
+
+func TestListWorkoutSetsDB(t *testing.T) {
+	pool := openTestPool(t)
+	app := &application{pool: pool}
+
+	workoutID := "11111111-1111-4111-8111-111111111111"
+	secondWorkoutID := "22222222-2222-4222-8222-222222222222"
+	otherWorkoutID := "33333333-3333-4333-8333-333333333333"
+	// Bench comes first by position even though its ID sorts last.
+	benchID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	flyID := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	secondBlockID := "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	otherBlockID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workouts (id, user_id, name, started_at)
+		VALUES ($1, 'local-dev', 'Push day', now()),
+			($2, 'local-dev', 'Pull day', now()),
+			($3, 'other-user', 'Private', now())`,
+		workoutID, secondWorkoutID, otherWorkoutID,
+	); err != nil {
+		t.Fatalf("insert workouts: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workout_exercises (id, user_id, workout_id, preset_exercise_id, position)
+		SELECT b.id, b.user_id, b.workout_id, (SELECT id FROM preset_exercises ORDER BY name LIMIT 1), b.position
+		FROM (VALUES
+			($1::uuid, 'local-dev', $5::uuid, 1),
+			($2::uuid, 'local-dev', $5::uuid, 2),
+			($3::uuid, 'local-dev', $6::uuid, 1),
+			($4::uuid, 'other-user', $7::uuid, 1)
+		) AS b (id, user_id, workout_id, position)`,
+		benchID, flyID, secondBlockID, otherBlockID, workoutID, secondWorkoutID, otherWorkoutID,
+	); err != nil {
+		t.Fatalf("insert workout exercises: %v", err)
+	}
+	// Inserted out of order, so the query has to sort them. Fly set 2 is not done yet.
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO workout_sets (user_id, workout_exercise_id, position, reps, weight_kg, completed_at)
+		VALUES ('local-dev', $2, 2, NULL, NULL, NULL),
+			('local-dev', $1, 2, 8, 60, now()),
+			('local-dev', $2, 1, 15, 15, now()),
+			('local-dev', $1, 1, 10, 60, now()),
+			('local-dev', $3, 1, 5, 100, now()),
+			('other-user', $4, 1, 5, 100, now())`,
+		benchID, flyID, secondBlockID, otherBlockID,
+	); err != nil {
+		t.Fatalf("insert workout sets: %v", err)
+	}
+
+	list := func(id string, wantStatus int) *httptest.ResponseRecorder {
+		t.Helper()
+		return doJSON(t, app.listWorkoutSets, http.MethodGet, "/api/workouts/"+id+"/sets",
+			"", map[string]string{"id": id}, wantStatus)
+	}
+
+	sets := decodeBody[[]WorkoutSet](t, list(workoutID, http.StatusOK))
+	want := []struct {
+		blockID  string
+		position int
+	}{{benchID, 1}, {benchID, 2}, {flyID, 1}, {flyID, 2}}
+	if len(sets) != len(want) {
+		t.Fatalf("listed %d sets, want %d", len(sets), len(want))
+	}
+	for i, set := range sets {
+		if set.WorkoutExerciseID != want[i].blockID || set.Position != want[i].position {
+			t.Fatalf("sets[%d] = (block=%s pos=%d), want (block=%s pos=%d)",
+				i, set.WorkoutExerciseID, set.Position, want[i].blockID, want[i].position)
+		}
+	}
+
+	if done := sets[0]; done.Reps == nil || *done.Reps != 10 || done.WeightKg == nil || *done.WeightKg != 60 || done.CompletedAt == nil {
+		t.Fatalf("completed set = %+v, want 10 reps, 60 kg, and a completion time", done)
+	}
+	if empty := sets[3]; empty.Reps != nil || empty.WeightKg != nil || empty.CompletedAt != nil {
+		t.Fatalf("unfinished set = %+v, want nil reps, weight, and completion time", empty)
+	}
+
+	list(otherWorkoutID, http.StatusNotFound)
 }

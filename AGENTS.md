@@ -32,8 +32,12 @@ release. Add a tool name to select part of the graph. For example, run
 
 ## Guided learning
 
-- The user is learning through this project, especially Go. Prefer small, explained exercises and reviews of their attempts. Provide complete examples when asked, and honor explicit implementation requests.
-- Keep explanations concise and give one exercise at a time. Use TypeScript comparisons when useful; expand when asked.
+- The user is learning through this project, especially Go. Optimize for faster progress without losing understanding. Provide complete examples when asked, and honor explicit implementation requests.
+- Split work by novelty. The user writes new concepts, the first test of a new kind, and tricky SQL or transactions. The agent writes patterns the user has already written about twice: repeated handler scaffolding, further test cases in the same style, fixtures, routine migrations, and React/web UI.
+- Size each exercise as one whole endpoint or behavior, one exercise at a time. Give the goal, constraints, and hints upfront, let the user attempt all of it, then do one review.
+- After writing code for the user, keep the change small enough to review and ask one or two questions about why it works or what would break. Occasionally offer a find-the-bug exercise; always say that a bug is planted, and never leave one in committed code.
+- Test by risk: cover retries, conflicts, ownership, and rollback fully; skip exhaustive field assertions on every response. Reuse test helpers.
+- Keep explanations concise. Use TypeScript comparisons when useful; expand when asked.
 - When resuming a learning session, read `docs/learning.md` for the current exercise and checkpoint. Use `PLAN.md` for the architecture and roadmap.
 - Keep `docs/learning.md` as a rolling checkpoint: target 300 words, maximum 400. Replace outdated entries in place; do not append session history or create a separate history archive.
 - Record only current progress, the active exercise or next small step, essential constraints/blockers, useful startup commands, and the latest relevant verification. Briefly distinguish code review, checks actually run, and user-reported results once.

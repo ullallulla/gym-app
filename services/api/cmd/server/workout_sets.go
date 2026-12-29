@@ -16,6 +16,20 @@ import (
 )
 
 type WorkoutSet struct {
+	ID                string     `json:"id"`
+	UserID            string     `json:"user_id"`
+	WorkoutExerciseID string     `json:"workout_exercise_id"`
+	Position          int        `json:"position"`
+	Reps              *int       `json:"reps"`
+	WeightKg          *float64   `json:"weight_kg"`
+	CompletedAt       *time.Time `json:"completed_at"`
+	CreatedAt         time.Time  `json:"created_at"`
+	Revision          int64      `json:"revision"`
+}
+
+// legacyWorkoutSet matches the pre-migration-7 table. Remove it once
+// createWorkoutSet and updateWorkoutSet use blocks.
+type legacyWorkoutSet struct {
 	ID           string    `json:"id"`
 	UserID       string    `json:"user_id"`
 	WorkoutID    string    `json:"workout_id"`
@@ -69,11 +83,15 @@ func (app *application) listWorkoutSets(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	setQuery := `SELECT id::text, user_id, workout_id::text, exercise_name, reps, weight_kg, created_at, revision
-	FROM workout_sets
-	WHERE user_id = $1 AND workout_id = $2
-	ORDER BY created_at, id
-	`
+	setQuery := `SELECT ws.id::text, ws.user_id, ws.workout_exercise_id::text, ws.position,
+		ws.reps, ws.weight_kg, ws.completed_at, ws.created_at, ws.revision
+	FROM workout_sets ws
+	JOIN workout_exercises we
+		ON we.user_id = ws.user_id
+		AND we.id = ws.workout_exercise_id
+	WHERE ws.user_id = $1 AND we.workout_id = $2
+	ORDER BY we.position, we.id, ws.position, ws.id`
+
 	rows, err := app.pool.Query(ctx, setQuery, userID, workoutID)
 
 	if err != nil {
@@ -91,10 +109,11 @@ func (app *application) listWorkoutSets(w http.ResponseWriter, r *http.Request) 
 		if err := rows.Scan(
 			&workoutSet.ID,
 			&workoutSet.UserID,
-			&workoutSet.WorkoutID,
-			&workoutSet.ExerciseName,
+			&workoutSet.WorkoutExerciseID,
+			&workoutSet.Position,
 			&workoutSet.Reps,
 			&workoutSet.WeightKg,
+			&workoutSet.CompletedAt,
 			&workoutSet.CreatedAt,
 			&workoutSet.Revision,
 		); err != nil {
@@ -219,7 +238,7 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var workoutSet WorkoutSet
+	var workoutSet legacyWorkoutSet
 
 	setQuery := `INSERT INTO workout_sets
     (user_id, workout_id, exercise_name, reps, weight_kg)
@@ -388,7 +407,7 @@ func (app *application) updateWorkoutSet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var workoutSet WorkoutSet
+	var workoutSet legacyWorkoutSet
 
 	updateQuery := `UPDATE workout_sets
 	SET exercise_name = $1, reps = $2, weight_kg = $3, revision = revision + 1
@@ -463,5 +482,13 @@ func (app *application) updateWorkoutSet(w http.ResponseWriter, r *http.Request)
 }
 
 func (ws *WorkoutSet) normalizeTimestamps() {
+	ws.CreatedAt = ws.CreatedAt.UTC()
+	if ws.CompletedAt != nil {
+		completedAt := ws.CompletedAt.UTC()
+		ws.CompletedAt = &completedAt
+	}
+}
+
+func (ws *legacyWorkoutSet) normalizeTimestamps() {
 	ws.CreatedAt = ws.CreatedAt.UTC()
 }
