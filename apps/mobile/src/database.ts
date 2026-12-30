@@ -9,17 +9,31 @@ export type Workout = {
   revision: number;
 };
 
-export async function setUpDatabase(db: SQLiteDatabase): Promise<void> {
-  await db.execAsync(`
-    CREATE TABLE IF NOT EXISTS workouts (
-      id TEXT PRIMARY KEY NOT NULL,
-      name TEXT NOT NULL,
-      started_at TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0)
-    )
-  `);
 
+const migrations = [
+  `CREATE TABLE IF NOT EXISTS workouts (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0)
+  )`,
+  `CREATE TABLE preset_exercises (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL
+  )`,
+];
+
+export async function setUpDatabase(db: SQLiteDatabase): Promise<void> {
+  const row = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
+  const currentVersion = row?.user_version ?? 0;
+
+  for (let version = currentVersion; version < migrations.length; version++) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(migrations[version]);
+      await db.execAsync(`PRAGMA user_version = ${version + 1}`);
+    });
+  }
 }
 
 export async function addWorkout(db: SQLiteDatabase, name: string): Promise<void> {

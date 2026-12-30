@@ -9,13 +9,13 @@ Updated: 2026-12-30.
 
 - Milestone 3 completed: set, block, and workout deletion, workout rename, and 404 on concurrent deletes, in the API and web app. All change-log events are kept for now (`PLAN.md`, Change-log retention).
 
-## Active exercise — Milestone 4: schema versions on the phone
+## Active exercise — Milestone 4: exercises on the phone
 
 - **Decided by the user:** Phone app first, for Android and iOS (tested on Android); offline, no account, manual backups. One backup file works in both apps, then opt-in sync; Google sign-in later (`PLAN.md`).
 - **Done (agent):** Expo SDK 58 app in `apps/mobile`; storage in `src/database.ts`.
-- **Done (user):** The three functions; workouts save on the phone.
-- **Next (user):** Numbered schema migrations in `setUpDatabase` with `PRAGMA user_version`.
-- **Then:** Exercises, blocks, and sets on the phone; turn on `PRAGMA foreign_keys`. No sync queue until milestone 6.
+- **Done (user):** Workouts save on the phone, with numbered migrations through `PRAGMA user_version`.
+- **Next (user):** Migration 3 adds the preset exercises with the same IDs as `00006`.
+- **Then (agent):** Custom exercises, blocks, and sets tables with `PRAGMA foreign_keys`, plus the workout screen.
 - Recheck later: which phones can sync after pruning (`pruned_through_sequence`).
 - Recheck later: exercise names live only in `custom_exercises`; blocks store its ID.
 - User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
