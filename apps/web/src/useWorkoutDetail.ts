@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { fetchWorkout, generateUuid, type Workout } from "./workouts";
+import { fetchWorkout, generateUuid, updateWorkout, type Workout } from "./workouts";
 import {
   createCustomExercise,
   fetchExerciseLibrary,
@@ -39,6 +39,8 @@ export function useWorkoutDetail() {
   const [selectedWorkout, setSelectedWorkout] = useState<Workout | null>(null);
   const [detailStatus, setDetailStatus] = useState("");
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [isRenamingWorkout, setIsRenamingWorkout] = useState(false);
+  const [renameWorkoutStatus, setRenameWorkoutStatus] = useState("");
   const [exerciseLibrary, setExerciseLibrary] = useState<ExerciseLibrary>({
     presets: [],
     custom: [],
@@ -73,6 +75,7 @@ export function useWorkoutDetail() {
 
   const isBusy =
     isLoadingDetail ||
+    isRenamingWorkout ||
     isUpdatingSet ||
     isReloadingSet ||
     isAddingSet ||
@@ -103,6 +106,7 @@ export function useWorkoutDetail() {
     setWorkoutExercises([]);
     setWorkoutSets([]);
     setExerciseStatus(null);
+    setRenameWorkoutStatus("");
     setAddExerciseStatus("");
     setCreateExerciseStatus("");
     setRenameExerciseStatus(null);
@@ -127,6 +131,51 @@ export function useWorkoutDetail() {
       setDetailStatus(`Error: ${message}`);
     } finally {
       setIsLoadingDetail(false);
+    }
+  }
+
+  async function handleRenameWorkout(name: string): Promise<Workout | null> {
+    if (!selectedWorkout || isBusy) {
+      return null;
+    }
+    setIsRenamingWorkout(true);
+    setRenameWorkoutStatus("Renaming...");
+
+    try {
+      const renamed = await updateWorkout(selectedWorkout.id, {
+        name,
+        expected_revision: selectedWorkout.revision,
+      });
+      setSelectedWorkout(renamed);
+      setRenameWorkoutStatus("Workout renamed");
+      return renamed;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          const [workout, exercises, sets] = await Promise.all([
+            fetchWorkout(selectedWorkout.id),
+            fetchWorkoutExercises(selectedWorkout.id),
+            fetchWorkoutSets(selectedWorkout.id),
+          ]);
+          setSelectedWorkout(workout);
+          setWorkoutExercises(exercises);
+          setWorkoutSets(sets);
+          setRenameWorkoutStatus(
+            `This workout was changed elsewhere and is now called "${workout.name}". Press Rename again to use your name.`,
+          );
+          return workout;
+        } catch {
+          setRenameWorkoutStatus(
+            "This workout was changed elsewhere. Reload the workout to see the latest version.",
+          );
+          return null;
+        }
+      }
+      const message = error instanceof Error ? error.message : "Unknown error";
+      setRenameWorkoutStatus(`Error: ${message}`);
+      return null;
+    } finally {
+      setIsRenamingWorkout(false);
     }
   }
 
@@ -543,6 +592,7 @@ export function useWorkoutDetail() {
   return {
     selectedWorkout,
     detailStatus,
+    renameWorkoutStatus,
     workoutExercises,
     workoutSets,
     editingSet,
@@ -563,6 +613,7 @@ export function useWorkoutDetail() {
     setEditReps,
     setEditWeightKg,
     loadWorkout,
+    handleRenameWorkout,
     handleCreateExercise,
     handleRenameExercise,
     handleAddExercise,

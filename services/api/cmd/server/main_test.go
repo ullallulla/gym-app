@@ -116,6 +116,31 @@ func TestCreateWorkoutRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestUpdateWorkoutRejectsInvalidInput(t *testing.T) {
+	validID := "00000000-0000-0000-0000-000000000001"
+	tests := []struct {
+		name, id, body, wantBody string
+	}{
+		{"invalid workout ID", "not-a-uuid", `{"name":"Push","expected_revision":1}`, "Invalid workout ID\n"},
+		{"malformed JSON", validID, `{"name":`, "Invalid request body\n"},
+		{"unknown field", validID, `{"name":"Push","expected_revision":1,"extra":true}`, "Invalid request body\n"},
+		{"extra JSON value", validID, `{"name":"Push","expected_revision":1} {}`, "Request body must contain a single JSON value\n"},
+		{"blank name", validID, `{"name":"   ","expected_revision":1}`, "Workout name is required\n"},
+		{"missing revision", validID, `{"name":"Push"}`, "expected revision must be greater than 0\n"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := &application{}
+			rec := doJSON(t, app.updateWorkout, http.MethodPut, "/api/workouts/"+tc.id, tc.body,
+				map[string]string{"id": tc.id}, http.StatusBadRequest)
+			if rec.Body.String() != tc.wantBody {
+				t.Fatalf("body was %q, expected %q", rec.Body.String(), tc.wantBody)
+			}
+		})
+	}
+}
+
 func TestCreateWorkoutSetRequestValidate(t *testing.T) {
 	const repsError = "reps must be greater than zero"
 	const weightError = "weight must be finite and zero or greater"

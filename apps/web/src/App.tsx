@@ -33,6 +33,15 @@ function App() {
     }
   }
 
+  async function renameWorkout(name: string) {
+    const latest = await detail.handleRenameWorkout(name);
+    if (latest) {
+      setWorkouts((currentWorkouts) =>
+        currentWorkouts.map((workout) => (workout.id === latest.id ? latest : workout)),
+      );
+    }
+  }
+
   return (
     <>
       <h1>Gym app</h1>
@@ -55,7 +64,7 @@ function App() {
           </li>
         ))}
       </ul>
-      <WorkoutDetail detail={detail} />
+      <WorkoutDetail detail={detail} onRenameWorkout={(name) => void renameWorkout(name)} />
       <CreateWorkoutForm onCreated={loadWorkouts} />
     </>
   );

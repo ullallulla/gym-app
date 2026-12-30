@@ -1,10 +1,17 @@
 import { AddExerciseForm } from "./AddExerciseForm";
 import { ExerciseBlock } from "./ExerciseBlock";
+import { RenameWorkoutForm } from "./RenameWorkoutForm";
 import type { WorkoutDetailState } from "./useWorkoutDetail";
 
-export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
+type WorkoutDetailProps = {
+  detail: WorkoutDetailState;
+  onRenameWorkout: (name: string) => void;
+};
+
+export function WorkoutDetail({ detail, onRenameWorkout }: WorkoutDetailProps) {
   const {
     detailStatus,
+    renameWorkoutStatus,
     selectedWorkout,
     workoutExercises,
     workoutSets,
@@ -47,6 +54,13 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
       {selectedWorkout ? (
         <section>
           <h2>{selectedWorkout.name}</h2>
+          <RenameWorkoutForm
+            key={selectedWorkout.id}
+            workout={selectedWorkout}
+            isBusy={isBusy}
+            status={renameWorkoutStatus}
+            onRename={onRenameWorkout}
+          />
           <p>Started: {new Date(selectedWorkout.started_at).toLocaleString()}</p>
           {workoutExercises.length === 0 && <p>No exercises yet.</p>}
           {workoutExercises.map((exercise, index) => (

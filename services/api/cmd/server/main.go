@@ -74,6 +74,8 @@ func main() {
 
 	mux.HandleFunc("POST /api/workouts/{id}/exercises", app.createWorkoutExercise)
 
+	mux.HandleFunc("PUT /api/workouts/{id}", app.updateWorkout)
+
 	mux.HandleFunc("PUT /api/workouts/{id}/sets/{setID}", app.updateWorkoutSet)
 
 	mux.HandleFunc("DELETE /api/workouts/{id}/sets/{setID}", app.deleteWorkoutSet)

@@ -230,6 +230,74 @@ func TestCreateWorkoutConflictAndOwnershipDB(t *testing.T) {
 	}
 }
 
+func TestUpdateWorkoutDB(t *testing.T) {
+	pool := openTestPool(t)
+	app := &application{pool: pool}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO workouts (id, user_id, name, started_at)
+		VALUES ($1, 'other-user', 'Private', now())
+	`, testOtherWorkoutID); err != nil {
+		t.Fatalf("insert other user's workout: %v", err)
+	}
+
+	createBody := fmt.Sprintf(`{"id":%q,"name":"Push day","started_at":"2026-12-29T18:00:00Z"}`, testWorkoutID)
+	created := decodeBody[Workout](t, doJSON(t, app.createWorkout, http.MethodPost, "/api/workouts",
+		createBody, nil, http.StatusCreated))
+
+	rename := func(workoutID, name string, revision, wantStatus int) *httptest.ResponseRecorder {
+		t.Helper()
+		return doJSON(t, app.updateWorkout, http.MethodPut, "/api/workouts/"+workoutID,
+			fmt.Sprintf(`{"name":%q,"expected_revision":%d}`, name, revision),
+			map[string]string{"id": workoutID}, wantStatus)
+	}
+
+	want := created
+	want.Name = "Heavy push"
+	want.Revision = 2
+	if renamed := decodeBody[Workout](t, rename(testWorkoutID, "  Heavy push  ", 1, http.StatusOK)); renamed != want {
+		t.Fatalf("renamed workout = %+v, want %+v", renamed, want)
+	}
+
+	assertRenamedOnce := func(after string) {
+		t.Helper()
+		var name, originalName string
+		var revision, lastSequence int64
+		var updateEvents int
+		if err := pool.QueryRow(ctx, `
+			SELECT name, original_name, revision,
+				(SELECT last_sequence FROM user_change_counters WHERE user_id = 'local-dev'),
+				(SELECT COUNT(*) FROM change_log
+					WHERE user_id = 'local-dev' AND sequence = 2 AND entity_type = 'workout' AND entity_id = $1
+						AND operation = 'update' AND revision = 2 AND payload->>'name' = 'Heavy push')
+			FROM workouts
+			WHERE id = $1
+		`, testWorkoutID).Scan(&name, &originalName, &revision, &lastSequence, &updateEvents); err != nil {
+			t.Fatalf("read workout after %s: %v", after, err)
+		}
+		if name != "Heavy push" || originalName != "Push day" || revision != 2 || lastSequence != 2 || updateEvents != 1 {
+			t.Fatalf("after %s: name=%q original=%q revision=%d last_sequence=%d update events=%d, want Heavy push, Push day, 2, 2, 1",
+				after, name, originalName, revision, lastSequence, updateEvents)
+		}
+	}
+	assertRenamedOnce("rename")
+
+	rename(testWorkoutID, "Too late", 1, http.StatusConflict)
+	assertRenamedOnce("stale rename")
+	rename(testOtherWorkoutID, "Stolen", 1, http.StatusNotFound)
+	assertRenamedOnce("other user's workout")
+
+	// Retrying the original create must return the renamed workout.
+	if retried := decodeBody[Workout](t, doJSON(t, app.createWorkout, http.MethodPost, "/api/workouts",
+		createBody, nil, http.StatusOK)); retried != want {
+		t.Fatalf("retried create = %+v, want %+v", retried, want)
+	}
+	assertRenamedOnce("create retry")
+}
+
 const (
 	testWorkoutID       = "11111111-1111-4111-8111-111111111111"
 	testSecondWorkoutID = "22222222-2222-4222-8222-222222222222"

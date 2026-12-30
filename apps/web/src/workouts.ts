@@ -69,3 +69,21 @@ export async function createWorkout(request: CreateWorkoutRequest): Promise<Work
   const workout: Workout = await response.json();
   return workout;
 }
+
+export type UpdateWorkoutRequest = {
+  name: string;
+  expected_revision: number;
+};
+
+export async function updateWorkout(id: string, request: UpdateWorkoutRequest): Promise<Workout> {
+  const response = await fetch(`/api/workouts/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+  const workout: Workout = await response.json();
+  return workout;
+}

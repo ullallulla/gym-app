@@ -7,11 +7,12 @@ Updated: 2026-12-30.
 - Milestone 1 editing/conflict recovery is complete.
 - Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), exercise library endpoints + DB tests (`exercises.go`, `db_test.go`), and `GET`/`POST`/`PUT .../order` workout exercise endpoints (`workout_exercises.go`, `main.go`).
 
-## Active exercise — Milestone 3: delete an exercise block
+## Active exercise — Milestone 3: delete a workout
 
-- **Done:** Set deletion (confirmed in the browser, committed). Block deletion: the user wrote the lock join, both deletes with `RETURNING`, and the event; agent assembled `deleteWorkoutExercise`, tests, and the web button. One event covers the block, with `set_ids` and `workout_revision`. Create retries for deleted sets or blocks return 410.
-- **Next (user):** Restart the Go API, try deleting exercises in the browser (including two tabs), and explain why adding a set blocks a stale exercise delete.
-- **Then (user):** Workout rename, then workout delete.
+- **Done:** Set deletion, block deletion, and workout rename in the API and web app; the user confirmed all of them, including two-tab conflicts, in the browser. User explained that adding an exercise bumps the workout revision.
+- **Next (user):** Write the query that deletes a workout's sets through its blocks (`IN` subquery), and work out why the workout revision alone misses set edits.
+- **Then (user):** Decide how to detect those edits, then write the whole `deleteWorkout` handler: sets, blocks, workout, one event.
+- **Then (agent):** Route, tests, web button, and 410 for create retries of a deleted workout.
 - Recheck later: check before writing; block revision versus workout revision.
 - Recheck later: exercise names live only in `custom_exercises`; blocks store its ID.
 - User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
@@ -28,7 +29,7 @@ Updated: 2026-12-30.
 
 ## Latest verification
 
-- 2026-12-30: All Go tests passed against `gym_app_test`, including set and block deletion (agent-run).
+- 2026-12-30: All Go tests passed against `gym_app_test`, including deletion and workout rename (agent-run).
 - 2026-12-30: `vp check` and `vp run build` passed in `apps/web` (agent-run). `vp check` at the root fails only on existing formatting in `PLAN.md` and `package.json`.
 
 ## Startup
