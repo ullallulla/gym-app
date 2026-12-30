@@ -1,3 +1,4 @@
+import { AddExerciseForm } from "./AddExerciseForm";
 import { ExerciseBlock } from "./ExerciseBlock";
 import type { WorkoutDetailState } from "./useWorkoutDetail";
 
@@ -10,6 +11,12 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
     isUpdatingSet,
     isReloadingSet,
     handleEditButton,
+    exerciseStatus,
+    exerciseLibrary,
+    addExerciseStatus,
+    handleAddExercise,
+    handleAddSet,
+    handleToggleSetCompleted,
     updateSetStatus,
     editingSet,
     handleUpdateWorkoutSet,
@@ -40,8 +47,19 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
               sets={workoutSets.filter((set) => set.workout_exercise_id === exercise.id)}
               isEditDisabled={isUpdatingSet || isReloadingSet}
               onEdit={handleEditButton}
+              isBusy={isBusy}
+              editingSetId={editingSet?.id ?? null}
+              status={exerciseStatus?.exerciseId === exercise.id ? exerciseStatus.message : ""}
+              onToggleCompleted={(set) => void handleToggleSetCompleted(set)}
+              onAddSet={() => void handleAddSet(exercise.id)}
             />
           ))}
+          <AddExerciseForm
+            library={exerciseLibrary}
+            isBusy={isBusy}
+            status={addExerciseStatus}
+            onAdd={(choice) => void handleAddExercise(choice)}
+          />
           <p>{updateSetStatus}</p>
           {editingSet && (
             <form

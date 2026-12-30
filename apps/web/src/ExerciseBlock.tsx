@@ -6,9 +6,24 @@ type ExerciseBlockProps = {
   sets: WorkoutSet[];
   isEditDisabled: boolean;
   onEdit: (workoutSet: WorkoutSet) => void;
+  isBusy: boolean;
+  editingSetId: string | null;
+  status: string;
+  onToggleCompleted: (workoutSet: WorkoutSet) => void;
+  onAddSet: () => void;
 };
 
-export function ExerciseBlock({ exercise, sets, isEditDisabled, onEdit }: ExerciseBlockProps) {
+export function ExerciseBlock({
+  exercise,
+  sets,
+  isEditDisabled,
+  onEdit,
+  isBusy,
+  editingSetId,
+  status,
+  onToggleCompleted,
+  onAddSet,
+}: ExerciseBlockProps) {
   return (
     <section>
       <h3>{exercise.exercise_name}</h3>
@@ -19,7 +34,17 @@ export function ExerciseBlock({ exercise, sets, isEditDisabled, onEdit }: Exerci
           {sets.map((set, index) => (
             <li key={set.id}>
               Set {index + 1}: {set.reps ?? "–"} reps × {set.weight_kg ?? "–"} kg
-              {set.completed_at !== null && " (done)"}{" "}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={set.completed_at !== null}
+                  disabled={
+                    isBusy || set.id === editingSetId || set.reps === null || set.weight_kg === null
+                  }
+                  onChange={() => onToggleCompleted(set)}
+                />
+                Done
+              </label>{" "}
               <button type="button" disabled={isEditDisabled} onClick={() => onEdit(set)}>
                 Edit
               </button>
@@ -27,6 +52,10 @@ export function ExerciseBlock({ exercise, sets, isEditDisabled, onEdit }: Exerci
           ))}
         </ul>
       )}
+      <button type="button" disabled={isBusy} onClick={onAddSet}>
+        Add set
+      </button>
+      {status && <p>{status}</p>}
     </section>
   );
 }

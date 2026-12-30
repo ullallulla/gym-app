@@ -7,16 +7,16 @@ Updated: 2026-12-30.
 - Milestone 1 editing/conflict recovery is complete.
 - Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), exercise library endpoints + DB tests (`exercises.go`, `db_test.go`), and `GET`/`POST`/`PUT .../order` workout exercise endpoints (`workout_exercises.go`, `main.go`).
 
-## Active exercise — review web slice 1 (`apps/web/src/ExerciseBlock.tsx`, `WorkoutDetail.tsx`)
+## Active exercise — review web slice 4 (`apps/web/src/AddExerciseForm.tsx`, `handleAddExercise`)
 
-- **Done:** `workout_sets` API complete. Web shows exercise blocks with their sets and edits reps/kg; the old add-set form was removed because it used the old format.
-- **Next (user):** View Push day in the browser. The `completed_at` full-replacement (`PUT`) question has been covered.
-- **Then (agent):** Slice 2: "Add set" button per block, with prefilling and a client-generated ID.
+- **Done:** `workout_sets` API; web slices for blocks and editing, "Add set", completion checkbox, and choosing an exercise to add. User explained safe-retry IDs and stale revisions.
+- **Next (user):** Answer: what happens if you add Bench Press twice on purpose, and why is that not treated as a retry?
+- **Then (agent):** Slice 5: create a custom exercise from the chooser.
 - User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
 
 ## Queued next steps
 
-1. Agent-led web slices: completion checkmarks (`completed_at` from the device clock), exercise chooser, reordering.
+1. Agent-led web slice: reorder exercise blocks (`PUT .../exercises/order`; the web app must track the workout revision, which adding a block raises).
 
 ## Essential constraints
 
