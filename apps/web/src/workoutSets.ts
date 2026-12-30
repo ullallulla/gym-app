@@ -76,3 +76,15 @@ export async function updateWorkoutSet(
 
   return workoutSet;
 }
+
+export async function deleteWorkoutSet(
+  workoutId: string,
+  setId: string,
+  expectedRevision: number,
+): Promise<void> {
+  const url = `/api/workouts/${workoutId}/sets/${setId}?expected_revision=${expectedRevision}`;
+  const response = await fetch(url, { method: "DELETE" });
+  if (!response.ok && response.status !== 404) {
+    throw await toApiError(response);
+  }
+}

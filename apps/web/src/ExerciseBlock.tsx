@@ -13,6 +13,7 @@ type ExerciseBlockProps = {
   editingSetId: string | null;
   status: string;
   onToggleCompleted: (workoutSet: WorkoutSet) => void;
+  onDelete: (workoutSet: WorkoutSet) => void;
   onAddSet: () => void;
 };
 
@@ -28,6 +29,7 @@ export function ExerciseBlock({
   editingSetId,
   status,
   onToggleCompleted,
+  onDelete,
   onAddSet,
 }: ExerciseBlockProps) {
   return (
@@ -59,6 +61,17 @@ export function ExerciseBlock({
               </label>{" "}
               <button type="button" disabled={isEditDisabled} onClick={() => onEdit(set)}>
                 Edit
+              </button>{" "}
+              <button
+                type="button"
+                disabled={isBusy || set.id === editingSetId}
+                onClick={() => {
+                  if (window.confirm(`Delete set ${index + 1}?`)) {
+                    onDelete(set);
+                  }
+                }}
+              >
+                Delete
               </button>
             </li>
           ))}

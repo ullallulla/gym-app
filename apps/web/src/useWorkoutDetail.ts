@@ -18,6 +18,7 @@ import {
 } from "./workoutExercises";
 import {
   createWorkoutSet,
+  deleteWorkoutSet,
   fetchWorkoutSets,
   updateWorkoutSet,
   type CreateWorkoutSetRequest,
@@ -53,6 +54,7 @@ export function useWorkoutDetail() {
 
   const [isAddingSet, setIsAddingSet] = useState(false);
   const [isTogglingSet, setIsTogglingSet] = useState(false);
+  const [isDeletingSet, setIsDeletingSet] = useState(false);
   const [exerciseStatus, setExerciseStatus] = useState<ExerciseStatus | null>(null);
   const pendingSetRequests = useRef(new Map<string, CreateWorkoutSetRequest>());
 
@@ -73,6 +75,7 @@ export function useWorkoutDetail() {
     isReloadingSet ||
     isAddingSet ||
     isTogglingSet ||
+    isDeletingSet ||
     isAddingExercise ||
     isCreatingExercise ||
     isMovingExercise ||
@@ -366,6 +369,34 @@ export function useWorkoutDetail() {
     }
   }
 
+  async function handleDeleteSet(workoutSet: WorkoutSet) {
+    if (!selectedWorkout || isBusy) {
+      return;
+    }
+    const exerciseId = workoutSet.workout_exercise_id;
+    setIsDeletingSet(true);
+    setExerciseStatus(null);
+
+    try {
+      await deleteWorkoutSet(selectedWorkout.id, workoutSet.id, workoutSet.revision);
+      setWorkoutSets((currentSets) => currentSets.filter((set) => set.id !== workoutSet.id));
+    } catch (error) {
+      let message = error instanceof Error ? `Error: ${error.message}` : "Error: Unknown error";
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          setWorkoutSets(await fetchWorkoutSets(selectedWorkout.id));
+          message =
+            "This set was changed elsewhere, so it was not deleted. Check the latest version before deleting.";
+        } catch {
+          message = "This set was changed elsewhere. Reload the workout to see the latest version.";
+        }
+      }
+      setExerciseStatus({ exerciseId, message });
+    } finally {
+      setIsDeletingSet(false);
+    }
+  }
+
   async function handleUpdateWorkoutSet() {
     if (
       !selectedWorkout ||
@@ -432,7 +463,7 @@ export function useWorkoutDetail() {
   }
 
   function handleEditButton(workoutSet: WorkoutSet) {
-    if (isUpdatingSet || isReloadingSet) {
+    if (isUpdatingSet || isReloadingSet || isDeletingSet) {
       return;
     }
     setEditingSet(workoutSet);
@@ -463,6 +494,7 @@ export function useWorkoutDetail() {
     updateSetStatus,
     hasSetConflict,
     isReloadingSet,
+    isDeletingSet,
     exerciseStatus,
     exerciseLibrary,
     addExerciseStatus,
@@ -478,6 +510,7 @@ export function useWorkoutDetail() {
     handleMoveExercise,
     handleAddSet,
     handleToggleSetCompleted,
+    handleDeleteSet,
     handleUpdateWorkoutSet,
     handleReloadWorkoutSet,
     handleEditButton,
