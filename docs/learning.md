@@ -7,16 +7,17 @@ Updated: 2026-12-30.
 - Milestone 1 editing/conflict recovery is complete.
 - Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), exercise library endpoints + DB tests (`exercises.go`, `db_test.go`), and `GET`/`POST`/`PUT .../order` workout exercise endpoints (`workout_exercises.go`, `main.go`).
 
-## Active exercise — review web slice 6 (`handleMoveExercise` in `apps/web/src/useWorkoutDetail.ts`)
+## Active exercise — review web slice 7 (`RenameExerciseForm.tsx`, `handleRenameExercise`)
 
-- **Done:** `workout_sets` API; web slices for blocks and editing, "Add set", completion checkbox, exercise chooser, custom exercises, and reordering. User explained safe-retry IDs, stale revisions, and the case-insensitive unique index.
-- **Next (user):** Answer: after adding a block, why raise the workout revision by 1 locally instead of fetching the latest revision?
-- **Then (agent):** Slice 7, the last Milestone 2 feature: rename custom exercises in the app (`PUT /api/custom-exercises/{id}`).
+- **Done:** Milestone 2 features: `workout_sets` API, and web slices for blocks, sets, completion, exercise chooser, custom exercise create/rename, and reordering. User explained safe-retry IDs, the unique index, and why a new revision must come with its data.
+- **Next (user):** Answer: renaming updates past workouts too; which table stores the name, and why do blocks not need changing?
+- **Then (user):** Milestone 3, set deletion: lock the block, check the set revision, delete, bump the block revision, and log a `delete` event.
 - User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
 
 ## Queued next steps
 
 1. Bring the database diagram in `PLAN.md` up to date with migrations 6–7.
+2. Decide the delete-event revision and payload before writing set deletion.
 
 ## Essential constraints
 

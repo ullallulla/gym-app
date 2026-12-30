@@ -45,3 +45,21 @@ export async function createCustomExercise(
   const exercise: CustomExercise = await response.json();
   return exercise;
 }
+
+export type UpdateCustomExerciseRequest = { name: string; expected_revision: number };
+
+export async function updateCustomExercise(
+  exerciseId: string,
+  request: UpdateCustomExerciseRequest,
+): Promise<CustomExercise> {
+  const response = await fetch(`/api/custom-exercises/${exerciseId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+  const exercise: CustomExercise = await response.json();
+  return exercise;
+}

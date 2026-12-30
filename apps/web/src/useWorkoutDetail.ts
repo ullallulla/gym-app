@@ -3,6 +3,7 @@ import { fetchWorkout, generateUuid, type Workout } from "./workouts";
 import {
   createCustomExercise,
   fetchExerciseLibrary,
+  updateCustomExercise,
   type CreateCustomExerciseRequest,
   type CustomExercise,
   type ExerciseChoice,
@@ -59,6 +60,8 @@ export function useWorkoutDetail() {
   const [addExerciseStatus, setAddExerciseStatus] = useState("");
   const pendingExerciseRequests = useRef(new Map<string, CreateWorkoutExerciseRequest>());
 
+  const [isRenamingExercise, setIsRenamingExercise] = useState(false);
+  const [renameExerciseStatus, setRenameExerciseStatus] = useState<ExerciseStatus | null>(null);
   const [isMovingExercise, setIsMovingExercise] = useState(false);
   const [isCreatingExercise, setIsCreatingExercise] = useState(false);
   const [createExerciseStatus, setCreateExerciseStatus] = useState("");
@@ -72,7 +75,8 @@ export function useWorkoutDetail() {
     isTogglingSet ||
     isAddingExercise ||
     isCreatingExercise ||
-    isMovingExercise;
+    isMovingExercise ||
+    isRenamingExercise;
 
   async function loadWorkout(id: string) {
     if (isBusy) {
@@ -87,6 +91,7 @@ export function useWorkoutDetail() {
     setExerciseStatus(null);
     setAddExerciseStatus("");
     setCreateExerciseStatus("");
+    setRenameExerciseStatus(null);
     setEditingSet(null);
     setUpdateSetStatus("");
     setHasSetConflict(false);
@@ -148,6 +153,59 @@ export function useWorkoutDetail() {
     }
   }
 
+  async function handleRenameExercise(exercise: CustomExercise, name: string) {
+    if (!selectedWorkout || isBusy) {
+      return;
+    }
+    const exerciseId = exercise.id;
+    setIsRenamingExercise(true);
+    setRenameExerciseStatus({ exerciseId, message: "Renaming..." });
+
+    try {
+      const renamed = await updateCustomExercise(exerciseId, {
+        name,
+        expected_revision: exercise.revision,
+      });
+      setExerciseLibrary((library) => ({
+        ...library,
+        custom: library.custom
+          .map((custom) => (custom.id === renamed.id ? renamed : custom))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      }));
+      setWorkoutExercises((currentExercises) =>
+        currentExercises.map((block) =>
+          block.custom_exercise_id === renamed.id
+            ? { ...block, exercise_name: renamed.name }
+            : block,
+        ),
+      );
+      setRenameExerciseStatus({ exerciseId, message: "Exercise renamed" });
+    } catch (error) {
+      let message = error instanceof Error ? `Error: ${error.message}` : "Error: Unknown error";
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          const library = await fetchExerciseLibrary();
+          setExerciseLibrary(library);
+          setWorkoutExercises((currentExercises) =>
+            currentExercises.map((block) => {
+              const custom = library.custom.find((item) => item.id === block.custom_exercise_id);
+              return custom ? { ...block, exercise_name: custom.name } : block;
+            }),
+          );
+          const latest = library.custom.find((custom) => custom.id === exerciseId);
+          if (latest && latest.revision !== exercise.revision) {
+            message = `This exercise was renamed elsewhere to "${latest.name}". Press Rename again to use your name instead.`;
+          }
+        } catch {
+          message = "Could not rename. Reload the workout and try again.";
+        }
+      }
+      setRenameExerciseStatus({ exerciseId, message });
+    } finally {
+      setIsRenamingExercise(false);
+    }
+  }
+
   async function handleAddExercise(choice: ExerciseChoice) {
     if (!selectedWorkout || isBusy) {
       return;
@@ -173,6 +231,7 @@ export function useWorkoutDetail() {
         ...currentExercises.filter((exercise) => exercise.id !== savedExercise.id),
         savedExercise,
       ]);
+
       setSelectedWorkout((workout) => workout && { ...workout, revision: workout.revision + 1 });
       setAddExerciseStatus("");
     } catch (error) {
@@ -242,7 +301,6 @@ export function useWorkoutDetail() {
     setIsAddingSet(true);
     setExerciseStatus({ exerciseId, message: "Adding set..." });
 
-    // Resend an unconfirmed request unchanged, so the server can recognize the retry.
     let request = pendingSetRequests.current.get(exerciseId);
     if (!request) {
       const previousSet = workoutSets.findLast((set) => set.workout_exercise_id === exerciseId);
@@ -409,11 +467,13 @@ export function useWorkoutDetail() {
     exerciseLibrary,
     addExerciseStatus,
     createExerciseStatus,
+    renameExerciseStatus,
     isBusy,
     setEditReps,
     setEditWeightKg,
     loadWorkout,
     handleCreateExercise,
+    handleRenameExercise,
     handleAddExercise,
     handleMoveExercise,
     handleAddSet,

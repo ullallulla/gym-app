@@ -18,6 +18,8 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
     handleMoveExercise,
     createExerciseStatus,
     handleCreateExercise,
+    renameExerciseStatus,
+    handleRenameExercise,
     handleAddSet,
     handleToggleSetCompleted,
     updateSetStatus,
@@ -67,6 +69,8 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
             onAdd={(choice) => void handleAddExercise(choice)}
             createStatus={createExerciseStatus}
             onCreate={handleCreateExercise}
+            renameStatus={renameExerciseStatus}
+            onRename={(exercise, name) => void handleRenameExercise(exercise, name)}
           />
           <p>{updateSetStatus}</p>
           {editingSet && (

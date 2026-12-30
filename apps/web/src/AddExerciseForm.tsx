@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CreateExerciseForm } from "./CreateExerciseForm";
+import { RenameExerciseForm } from "./RenameExerciseForm";
 import type { CustomExercise, ExerciseChoice, ExerciseLibrary } from "./exercises";
 
 type AddExerciseFormProps = {
@@ -9,6 +10,8 @@ type AddExerciseFormProps = {
   onAdd: (choice: ExerciseChoice) => void;
   createStatus: string;
   onCreate: (name: string) => Promise<CustomExercise | null>;
+  renameStatus: { exerciseId: string; message: string } | null;
+  onRename: (exercise: CustomExercise, name: string) => void;
 };
 
 export function AddExerciseForm({
@@ -18,12 +21,15 @@ export function AddExerciseForm({
   onAdd,
   createStatus,
   onCreate,
+  renameStatus,
+  onRename,
 }: AddExerciseFormProps) {
   const [selectedId, setSelectedId] = useState("");
 
+  const selectedCustom = library.custom.find((exercise) => exercise.id === selectedId);
+
   function handleSubmit() {
-    const isCustom = library.custom.some((exercise) => exercise.id === selectedId);
-    onAdd({ kind: isCustom ? "custom" : "preset", id: selectedId });
+    onAdd({ kind: selectedCustom ? "custom" : "preset", id: selectedId });
   }
 
   return (
@@ -65,6 +71,15 @@ export function AddExerciseForm({
         </button>
         {status && <p>{status}</p>}
       </form>
+      {selectedCustom && (
+        <RenameExerciseForm
+          key={selectedCustom.id}
+          exercise={selectedCustom}
+          isBusy={isBusy}
+          status={renameStatus?.exerciseId === selectedCustom.id ? renameStatus.message : ""}
+          onRename={onRename}
+        />
+      )}
       <CreateExerciseForm
         isBusy={isBusy}
         status={createStatus}
