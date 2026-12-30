@@ -43,14 +43,16 @@ Expo retains its [Metro build pipeline](https://docs.expo.dev/guides/customizing
 
 ## Current database structure
 
-The diagram reflects migrations 1–4 in `services/api/migrations`. All columns are
-required except `workouts.original_name` and `original_started_at`, which must be
-both null or both present. `PK` means primary key; `FK` means foreign key. Exercise
-library and exercise block tables belong to milestone 2 and are not yet implemented.
+The diagram reflects migrations 1–7 in `services/api/migrations`. `PK` means primary
+key; `FK` means foreign key. Columns marked "nullable" may be null; all others are
+required.
 
 ```mermaid
 erDiagram
-    workouts ||--o{ workout_sets : "contains (same owner)"
+    workouts ||--o{ workout_exercises : "contains (same owner)"
+    workout_exercises ||--o{ workout_sets : "contains (same owner)"
+    preset_exercises |o--o{ workout_exercises : "selected by"
+    custom_exercises |o--o{ workout_exercises : "selected by (same owner)"
     user_change_counters ||--o{ change_log : "tracks changes"
 
     workouts {
@@ -60,19 +62,54 @@ erDiagram
         timestamptz started_at
         timestamptz created_at
         bigint revision
-        text original_name
-        timestamptz original_started_at
+        text original_name "nullable"
+        timestamptz original_started_at "nullable"
+    }
+
+    workout_exercises {
+        uuid id PK
+        text user_id FK
+        uuid workout_id FK
+        uuid preset_exercise_id FK "nullable"
+        uuid custom_exercise_id FK "nullable"
+        integer position
+        bigint revision
+        timestamptz created_at
     }
 
     workout_sets {
         uuid id PK
         text user_id FK
-        uuid workout_id FK
-        text exercise_name
-        integer reps
-        float8 weight_kg
+        uuid workout_exercise_id FK
+        integer position
+        integer reps "nullable"
+        float8 weight_kg "nullable"
+        timestamptz completed_at "nullable"
         timestamptz created_at
         bigint revision
+    }
+
+    preset_exercises {
+        uuid id PK
+        text name
+    }
+
+    custom_exercises {
+        uuid id PK
+        text user_id
+        text name
+        bigint revision
+        timestamptz created_at
+        timestamptz archived_at "nullable"
+    }
+
+    processed_operations {
+        text user_id PK
+        uuid operation_id PK
+        text request_hash
+        text entity_type
+        uuid entity_id
+        timestamptz created_at
     }
 
     user_change_counters {
@@ -92,17 +129,33 @@ erDiagram
     }
 ```
 
-- One workout can contain zero or more sets; each set belongs to exactly one
-  workout. The composite foreign key `(user_id, workout_id)` references
-  `workouts(user_id, id)`, which has a composite unique constraint. This prevents
-  a set from belonging to another user's workout.
+- A workout has zero or more exercise blocks, and a block has zero or more sets.
+  Composite foreign keys such as `(user_id, workout_id)` prevent a row from
+  belonging to another user's workout, block, or custom exercise. None of them
+  cascade, so deletes remove sets, then blocks, then the workout.
+- Each block has exactly one of `preset_exercise_id` and `custom_exercise_id`.
+- `original_name` and `original_started_at` are both null or both present. A set
+  with `completed_at` must have reps and weight.
 - Each change-log entry belongs to one user counter. Its composite primary key is
   `(user_id, sequence)`, so different users can have the same sequence number.
-- `change_log.entity_type` and `entity_id` identify the changed record in
-  application code; they are not database foreign keys. There is no users table
-  yet, and `workouts.user_id` has no foreign key to the counters table.
-- `float8` is PostgreSQL's alias for `DOUBLE PRECISION`. Set lookup/order uses the
-  index `(user_id, workout_id, created_at, id)`.
+- `entity_type` and `entity_id` in `change_log` and `processed_operations` identify
+  records in application code; they are not database foreign keys. There is no users
+  table yet.
+- `float8` is PostgreSQL's alias for `DOUBLE PRECISION`.
+
+## Change-log retention
+
+- Keep every `change_log` event for now. The expected volume is small, and
+  `createWorkout` reads workout delete events to reject late create retries with 410.
+- Before any pruning, add a per-user `pruned_through_sequence` to
+  `user_change_counters`, updated in the same transaction as the pruning, and replace
+  the 410 check with something that survives pruning.
+- A client whose cursor is at or above `pruned_through_sequence` syncs normally. A
+  client below it may have missed events and must download everything again, while
+  keeping its unsent local changes. Build this in milestone 7.
+- Delete events use the deleted record's last revision + 1. Deleting a block or
+  workout logs one event: a block event lists `set_ids` and the new
+  `workout_revision`; a workout event lists `exercise_ids` and `set_ids`.
 
 ## Workout logging model
 
@@ -118,6 +171,7 @@ erDiagram
 - **Existing data:** Preserve the current set sequence (`created_at, id`) by migrating each contiguous run of matching exercise names into a block. Do not merge nonadjacent occurrences or differently spelled names, or automatically assign presets based on names alone. Give legacy exercises stable user-owned IDs while preserving existing names and independent blocks: map each distinct legacy name (grouped by `lower(btrim(exercise_name))` to satisfy active custom-name uniqueness, keeping the earliest spelling) to one custom exercise per user, shared by all its blocks and workouts, so milestone 5 history links them. Original block boundaries cannot be recovered reliably from flat data; adjacent same-name blocks cannot be distinguished. Mark existing sets completed with `completed_at = created_at`, an approximate legacy completion time.
 - **Exercise history:** Defer history, charts, and the "Previous" column to milestone 5, using the stable exercise IDs established in milestone 2. "Previous" will show values from a previous workout; prefilling from the preceding set in the current block belongs in milestone 2.
 - **Deletion conflicts:** Reject block deletion if the block or any of its sets changed since the client last reviewed them, including added or removed sets and value/completion edits. Show the latest contents and require a fresh delete action after review; preserve pending local edits and never automatically retry deletion with a newer revision. Check for changes and remove the block/sets in one transaction. To detect set changes, every set create, update, or delete locks its block and increments the block revision in the same transaction; block deletion then checks only the block's expected revision.
+- **Workout deletion:** Check only `workouts.revision`. Renames and added, deleted, or reordered blocks reject a stale delete; set edits do not, because deleting a whole workout is a deliberate choice. Revisit this for offline deletes in milestone 7.
 
 Reorder blocks in one transaction using the complete, duplicate-free block-ID list and the workout's expected revision. Reject stale revisions or a list that does not exactly match the workout's current blocks. Adding, deleting, or reordering blocks locks the workout row (`FOR UPDATE`) and increments `workouts.revision` so stale order revisions are invalidated. Record the complete resulting order and affected revisions in one change-log event so future offline clients can reproduce the change:
 
@@ -216,7 +270,7 @@ Work through each milestone as small learning exercises. Finish and verify the c
 
 1. **Finish editing a workout set.** Connect the existing edit form to the PUT helper, replace the saved row, and preserve drafts on failure. Add explicit stale-revision recovery that retains the draft while the user reloads the latest record. Verify persistence, failed saves, and stale edits before moving on.
 2. **Establish exercise identity, blocks, and ordering.** Accept client-generated UUIDs for workouts, custom exercises, blocks, and sets; generate each ID once and retain it across create retries. Presets retain stable seeded IDs. Keep database-generated UUIDs as a fallback. A successful retry must not create another record or change-log event, and reusing an ID must never overwrite a record or disclose another user's data. Define how different create payloads using the same ID are rejected. Start with ID/retry handling. Before expanding the API and UI with exercises and blocks, split `services/api/cmd/server/main.go` into multiple files within `package main` and break `apps/web/src/App.tsx` into smaller React components and hooks (leaving separate Go package extraction for milestone 5). Then introduce preset/custom exercise selection, custom exercise renaming, blocks, explicit block/set positions, and the migration above. Next add nullable fields, completion validation/checkmarks, and add-set prefilling; then implement block reordering. Preserve owner-scoped relationships and transactional change tracking throughout, including custom exercise changes.
-3. **Complete workout logging.** Add set/block deletion and workout rename/delete. Deleting a block removes its sets in the same transaction and must reject changes the client has not reviewed, as described above. Record deletions transactionally so future offline clients can learn about every removed record, including blocks and sets removed with a workout. Define how deletion history is retained and how an old client recovers if its download cursor expires. Detect expired cursors with a per-user watermark such as `pruned_through_sequence` on `user_change_counters`, not `MIN(sequence)`, which fails once all older rows are pruned. Define delete-event revisions and payloads within the existing `revision > 0` and JSON-object checks. Once deletion exists, load a workout's existence and sets in one query or transaction so a concurrent delete returns 404 rather than an empty list. Verify ownership and change-log behavior.
+3. **Complete workout logging.** Add set/block deletion and workout rename/delete. Deleting a block removes its sets in the same transaction and must reject changes the client has not reviewed, as described above. Record deletions transactionally so future offline clients can learn about every removed record, including blocks and sets removed with a workout. Define how deletion history is retained and how an old client recovers if its download cursor expires. Detect expired cursors with a per-user watermark such as `pruned_through_sequence` on `user_change_counters`, not `MIN(sequence)`, which fails once all older rows are pruned. Define delete-event revisions and payloads within the existing `revision > 0` and JSON-object checks. List endpoints check that the workout exists after loading its blocks or sets, so a concurrent delete returns 404 rather than an empty list. Verify ownership and change-log behavior.
 4. **Make workout logging ready for daily use.** Schedule database backups and demonstrate restoration into a separate database. Add Clerk authentication and verify account isolation. Choose and document remote access, TLS, and server configuration before exposing the app beyond local development: run the API through an `http.Server` with timeouts, a configurable listen address, and graceful shutdown; decide whether web and API share an origin and whether Clerk tokens travel as bearer headers (CORS) or cookies (CSRF protection). Authentication and tested recovery are prerequisites for deployment with real records.
 5. **Add exercise history and workout dashboards.** Use the preset/custom exercise identities established in milestone 2 to add exercise history, the "Previous" column, and progress views. Keep repeated blocks independent when they link to the same exercise. Adopt TanStack Query as server-state handling grows and TanStack Router when adding screens. Extract Go packages when responsibilities become clear. Define analytics using shared inputs and expected outputs that both server and mobile implementations can test.
 6. **Add nutrition in stages.** Start with manual calories/macros and reusable meals. Select a food data source after checking coverage and privacy requirements, then add search, barcode lookup, and caching for mobile offline use.

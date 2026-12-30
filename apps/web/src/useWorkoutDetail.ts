@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { fetchWorkout, generateUuid, updateWorkout, type Workout } from "./workouts";
+import { deleteWorkout, fetchWorkout, generateUuid, updateWorkout, type Workout } from "./workouts";
 import {
   createCustomExercise,
   fetchExerciseLibrary,
@@ -41,6 +41,8 @@ export function useWorkoutDetail() {
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [isRenamingWorkout, setIsRenamingWorkout] = useState(false);
   const [renameWorkoutStatus, setRenameWorkoutStatus] = useState("");
+  const [isDeletingWorkout, setIsDeletingWorkout] = useState(false);
+  const [deleteWorkoutStatus, setDeleteWorkoutStatus] = useState("");
   const [exerciseLibrary, setExerciseLibrary] = useState<ExerciseLibrary>({
     presets: [],
     custom: [],
@@ -76,6 +78,7 @@ export function useWorkoutDetail() {
   const isBusy =
     isLoadingDetail ||
     isRenamingWorkout ||
+    isDeletingWorkout ||
     isUpdatingSet ||
     isReloadingSet ||
     isAddingSet ||
@@ -107,6 +110,7 @@ export function useWorkoutDetail() {
     setWorkoutSets([]);
     setExerciseStatus(null);
     setRenameWorkoutStatus("");
+    setDeleteWorkoutStatus("");
     setAddExerciseStatus("");
     setCreateExerciseStatus("");
     setRenameExerciseStatus(null);
@@ -176,6 +180,48 @@ export function useWorkoutDetail() {
       return null;
     } finally {
       setIsRenamingWorkout(false);
+    }
+  }
+
+  async function handleDeleteWorkout(): Promise<string | null> {
+    if (!selectedWorkout || isBusy) {
+      return null;
+    }
+    const workoutId = selectedWorkout.id;
+    setIsDeletingWorkout(true);
+    setDeleteWorkoutStatus("Deleting...");
+
+    try {
+      await deleteWorkout(workoutId, selectedWorkout.revision);
+      setSelectedWorkout(null);
+      setWorkoutExercises([]);
+      setWorkoutSets([]);
+      setEditingSet(null);
+      setDetailStatus(`Deleted ${selectedWorkout.name}`);
+      return workoutId;
+    } catch (error) {
+      let message = error instanceof Error ? `Error: ${error.message}` : "Error: Unknown error";
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          const [workout, exercises, sets] = await Promise.all([
+            fetchWorkout(workoutId),
+            fetchWorkoutExercises(workoutId),
+            fetchWorkoutSets(workoutId),
+          ]);
+          setSelectedWorkout(workout);
+          setWorkoutExercises(exercises);
+          setWorkoutSets(sets);
+          message =
+            "This workout was changed elsewhere, so it was not deleted. Check the latest version before deleting.";
+        } catch {
+          message =
+            "This workout was changed elsewhere. Reload the workout to see the latest version.";
+        }
+      }
+      setDeleteWorkoutStatus(message);
+      return null;
+    } finally {
+      setIsDeletingWorkout(false);
     }
   }
 
@@ -570,7 +616,13 @@ export function useWorkoutDetail() {
   }
 
   function handleEditButton(workoutSet: WorkoutSet) {
-    if (isUpdatingSet || isReloadingSet || isDeletingSet || isDeletingExercise) {
+    if (
+      isUpdatingSet ||
+      isReloadingSet ||
+      isDeletingSet ||
+      isDeletingExercise ||
+      isDeletingWorkout
+    ) {
       return;
     }
     setEditingSet(workoutSet);
@@ -593,6 +645,8 @@ export function useWorkoutDetail() {
     selectedWorkout,
     detailStatus,
     renameWorkoutStatus,
+    deleteWorkoutStatus,
+    isDeletingWorkout,
     workoutExercises,
     workoutSets,
     editingSet,
@@ -614,6 +668,7 @@ export function useWorkoutDetail() {
     setEditWeightKg,
     loadWorkout,
     handleRenameWorkout,
+    handleDeleteWorkout,
     handleCreateExercise,
     handleRenameExercise,
     handleAddExercise,

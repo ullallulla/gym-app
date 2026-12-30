@@ -6,12 +6,15 @@ import type { WorkoutDetailState } from "./useWorkoutDetail";
 type WorkoutDetailProps = {
   detail: WorkoutDetailState;
   onRenameWorkout: (name: string) => void;
+  onDeleteWorkout: () => void;
 };
 
-export function WorkoutDetail({ detail, onRenameWorkout }: WorkoutDetailProps) {
+export function WorkoutDetail({ detail, onRenameWorkout, onDeleteWorkout }: WorkoutDetailProps) {
   const {
     detailStatus,
     renameWorkoutStatus,
+    deleteWorkoutStatus,
+    isDeletingWorkout,
     selectedWorkout,
     workoutExercises,
     workoutSets,
@@ -61,6 +64,20 @@ export function WorkoutDetail({ detail, onRenameWorkout }: WorkoutDetailProps) {
             status={renameWorkoutStatus}
             onRename={onRenameWorkout}
           />
+          <button
+            type="button"
+            disabled={isBusy || editingSet !== null}
+            onClick={() => {
+              if (
+                window.confirm(`Delete ${selectedWorkout.name} and all of its exercises and sets?`)
+              ) {
+                onDeleteWorkout();
+              }
+            }}
+          >
+            Delete workout
+          </button>
+          {deleteWorkoutStatus && <p>{deleteWorkoutStatus}</p>}
           <p>Started: {new Date(selectedWorkout.started_at).toLocaleString()}</p>
           {workoutExercises.length === 0 && <p>No exercises yet.</p>}
           {workoutExercises.map((exercise, index) => (
@@ -73,7 +90,11 @@ export function WorkoutDetail({ detail, onRenameWorkout }: WorkoutDetailProps) {
               onMove={(direction) => void handleMoveExercise(exercise.id, direction)}
               onDeleteExercise={() => void handleDeleteExercise(exercise)}
               isEditDisabled={
-                isUpdatingSet || isReloadingSet || isDeletingSet || isDeletingExercise
+                isUpdatingSet ||
+                isReloadingSet ||
+                isDeletingSet ||
+                isDeletingExercise ||
+                isDeletingWorkout
               }
               onEdit={handleEditButton}
               isBusy={isBusy}

@@ -7,19 +7,16 @@ Updated: 2026-12-30.
 - Milestone 1 editing/conflict recovery is complete.
 - Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), exercise library endpoints + DB tests (`exercises.go`, `db_test.go`), and `GET`/`POST`/`PUT .../order` workout exercise endpoints (`workout_exercises.go`, `main.go`).
 
-## Active exercise — Milestone 3: delete a workout
+- Milestone 3 completed: set, block, and workout deletion, workout rename, and 404 on concurrent deletes, in the API and web app. All change-log events are kept for now (`PLAN.md`, Change-log retention).
 
-- **Done:** Set deletion, block deletion, and workout rename in the API and web app; the user confirmed all of them, including two-tab conflicts, in the browser. User explained that adding an exercise bumps the workout revision.
-- **Next (user):** Write the query that deletes a workout's sets through its blocks (`IN` subquery), and work out why the workout revision alone misses set edits.
-- **Then (user):** Decide how to detect those edits, then write the whole `deleteWorkout` handler: sets, blocks, workout, one event.
-- **Then (agent):** Route, tests, web button, and 410 for create retries of a deleted workout.
+## Active exercise — Milestone 4: database backup and restore (not started)
+
+- **Next (user):** Back up the development database with `pg_dump`, restore it into a separate database, and compare row counts.
+- **Then:** Schedule backups with a copy off this machine, then Clerk login and server configuration.
+- Recheck later: which phones can sync after pruning (`pruned_through_sequence`).
 - Recheck later: check before writing; block revision versus workout revision.
 - Recheck later: exercise names live only in `custom_exercises`; blocks store its ID.
 - User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
-
-## Queued next steps
-
-1. Bring the database diagram in `PLAN.md` up to date with migrations 6–7.
 
 ## Essential constraints
 
@@ -29,7 +26,7 @@ Updated: 2026-12-30.
 
 ## Latest verification
 
-- 2026-12-30: All Go tests passed against `gym_app_test`, including deletion and workout rename (agent-run).
+- 2026-12-30: All Go tests passed against `gym_app_test`, including workout deletion (agent-run).
 - 2026-12-30: `vp check` and `vp run build` passed in `apps/web` (agent-run). `vp check` at the root fails only on existing formatting in `PLAN.md` and `package.json`.
 
 ## Startup

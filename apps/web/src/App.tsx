@@ -42,6 +42,15 @@ function App() {
     }
   }
 
+  async function deleteSelectedWorkout() {
+    const deletedId = await detail.handleDeleteWorkout();
+    if (deletedId) {
+      setWorkouts((currentWorkouts) =>
+        currentWorkouts.filter((workout) => workout.id !== deletedId),
+      );
+    }
+  }
+
   return (
     <>
       <h1>Gym app</h1>
@@ -64,7 +73,11 @@ function App() {
           </li>
         ))}
       </ul>
-      <WorkoutDetail detail={detail} onRenameWorkout={(name) => void renameWorkout(name)} />
+      <WorkoutDetail
+        detail={detail}
+        onRenameWorkout={(name) => void renameWorkout(name)}
+        onDeleteWorkout={() => void deleteSelectedWorkout()}
+      />
       <CreateWorkoutForm onCreated={loadWorkouts} />
     </>
   );

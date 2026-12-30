@@ -70,20 +70,6 @@ func (app *application) listWorkoutExercises(w http.ResponseWriter, r *http.Requ
 	defer cancel()
 
 	userID := "local-dev"
-	var workoutExists bool
-
-	if err := app.pool.QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM workouts
-		WHERE user_id = $1 AND id = $2)`, userID, workoutID).Scan(&workoutExists); err != nil {
-		log.Printf("check workout for exercise listing: %v", err)
-		http.Error(w, "Could not load workout exercises", http.StatusInternalServerError)
-		return
-	}
-
-	if !workoutExists {
-		http.Error(w, "Workout not found", http.StatusNotFound)
-		return
-	}
 
 	weQuery := `SELECT we.id::text, we.user_id, we.workout_id::text, we.preset_exercise_id::text, we.custom_exercise_id::text,
     COALESCE(pe.name, ce.name), we.position, we.revision, we.created_at
@@ -133,6 +119,21 @@ func (app *application) listWorkoutExercises(w http.ResponseWriter, r *http.Requ
 	if err := rows.Err(); err != nil {
 		log.Printf("read workout exercises: %v", err)
 		http.Error(w, "Could not load workout exercises", http.StatusInternalServerError)
+		return
+	}
+
+	var workoutExists bool
+
+	if err := app.pool.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM workouts
+		WHERE user_id = $1 AND id = $2)`, userID, workoutID).Scan(&workoutExists); err != nil {
+		log.Printf("check workout for exercise listing: %v", err)
+		http.Error(w, "Could not load workout exercises", http.StatusInternalServerError)
+		return
+	}
+
+	if !workoutExists {
+		http.Error(w, "Workout not found", http.StatusNotFound)
 		return
 	}
 

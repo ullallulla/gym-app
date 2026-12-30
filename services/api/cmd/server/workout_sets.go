@@ -61,26 +61,6 @@ func (app *application) listWorkoutSets(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 
 	userID := "local-dev"
-	var workoutExists bool
-
-	query := `SELECT EXISTS (
-	SELECT 1
-	FROM workouts
-	WHERE user_id = $1 AND id = $2
-	)`
-
-	err := app.pool.QueryRow(ctx, query, userID, workoutID).Scan(&workoutExists)
-
-	if err != nil {
-		log.Printf("check workout for set listing: %v", err)
-		http.Error(w, "Could not load workout", http.StatusInternalServerError)
-		return
-	}
-
-	if !workoutExists {
-		http.Error(w, "Workout not found", http.StatusNotFound)
-		return
-	}
 
 	setQuery := `SELECT ws.id::text, ws.user_id, ws.workout_exercise_id::text, ws.position,
 		ws.reps, ws.weight_kg, ws.completed_at, ws.created_at, ws.revision
@@ -131,6 +111,28 @@ func (app *application) listWorkoutSets(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Could not load workout sets", http.StatusInternalServerError)
 		return
 	}
+
+	var workoutExists bool
+
+	query := `SELECT EXISTS (
+	SELECT 1
+	FROM workouts
+	WHERE user_id = $1 AND id = $2
+	)`
+
+	err = app.pool.QueryRow(ctx, query, userID, workoutID).Scan(&workoutExists)
+
+	if err != nil {
+		log.Printf("check workout for set listing: %v", err)
+		http.Error(w, "Could not load workout", http.StatusInternalServerError)
+		return
+	}
+
+	if !workoutExists {
+		http.Error(w, "Workout not found", http.StatusNotFound)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(workoutSets); err != nil {
 		log.Printf("failed to write workout sets response: %v", err)

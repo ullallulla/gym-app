@@ -141,6 +141,28 @@ func TestUpdateWorkoutRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestDeleteWorkoutRejectsInvalidInput(t *testing.T) {
+	validID := "00000000-0000-0000-0000-000000000001"
+	tests := []struct {
+		name, id, query, wantBody string
+	}{
+		{"invalid workout ID", "not-a-uuid", "?expected_revision=1", "Invalid workout ID\n"},
+		{"missing revision", validID, "", "expected revision must be greater than zero\n"},
+		{"zero revision", validID, "?expected_revision=0", "expected revision must be greater than zero\n"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := &application{}
+			rec := doJSON(t, app.deleteWorkout, http.MethodDelete, "/api/workouts/"+tc.id+tc.query, "",
+				map[string]string{"id": tc.id}, http.StatusBadRequest)
+			if rec.Body.String() != tc.wantBody {
+				t.Fatalf("body was %q, expected %q", rec.Body.String(), tc.wantBody)
+			}
+		})
+	}
+}
+
 func TestCreateWorkoutSetRequestValidate(t *testing.T) {
 	const repsError = "reps must be greater than zero"
 	const weightError = "weight must be finite and zero or greater"

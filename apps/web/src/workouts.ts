@@ -87,3 +87,11 @@ export async function updateWorkout(id: string, request: UpdateWorkoutRequest): 
   const workout: Workout = await response.json();
   return workout;
 }
+
+export async function deleteWorkout(id: string, expectedRevision: number): Promise<void> {
+  const url = `/api/workouts/${id}?expected_revision=${expectedRevision}`;
+  const response = await fetch(url, { method: "DELETE" });
+  if (!response.ok && response.status !== 404) {
+    throw await toApiError(response);
+  }
+}
