@@ -34,6 +34,33 @@ export async function createWorkoutExercise(
   return workoutExercise;
 }
 
+export type ReorderWorkoutExercisesRequest = {
+  exercise_ids: string[];
+  expected_revision: number;
+};
+
+export type ReorderWorkoutExercisesResponse = {
+  workout_id: string;
+  workout_revision: number;
+  exercises: { id: string; position: number; revision: number }[];
+};
+
+export async function reorderWorkoutExercises(
+  workoutId: string,
+  request: ReorderWorkoutExercisesRequest,
+): Promise<ReorderWorkoutExercisesResponse> {
+  const response = await fetch(`/api/workouts/${workoutId}/exercises/order`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+  const result: ReorderWorkoutExercisesResponse = await response.json();
+  return result;
+}
+
 export async function fetchWorkoutExercises(workoutId: string): Promise<WorkoutExercise[]> {
   const response = await fetch(`/api/workouts/${workoutId}/exercises`);
   if (!response.ok) {

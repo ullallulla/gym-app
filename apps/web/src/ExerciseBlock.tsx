@@ -4,6 +4,9 @@ import type { WorkoutSet } from "./workoutSets";
 type ExerciseBlockProps = {
   exercise: WorkoutExercise;
   sets: WorkoutSet[];
+  isFirst: boolean;
+  isLast: boolean;
+  onMove: (direction: "up" | "down") => void;
   isEditDisabled: boolean;
   onEdit: (workoutSet: WorkoutSet) => void;
   isBusy: boolean;
@@ -16,6 +19,9 @@ type ExerciseBlockProps = {
 export function ExerciseBlock({
   exercise,
   sets,
+  isFirst,
+  isLast,
+  onMove,
   isEditDisabled,
   onEdit,
   isBusy,
@@ -27,6 +33,12 @@ export function ExerciseBlock({
   return (
     <section>
       <h3>{exercise.exercise_name}</h3>
+      <button type="button" disabled={isBusy || isFirst} onClick={() => onMove("up")}>
+        Move up
+      </button>{" "}
+      <button type="button" disabled={isBusy || isLast} onClick={() => onMove("down")}>
+        Move down
+      </button>
       {sets.length === 0 ? (
         <p>No sets yet.</p>
       ) : (

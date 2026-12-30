@@ -15,6 +15,9 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
     exerciseLibrary,
     addExerciseStatus,
     handleAddExercise,
+    handleMoveExercise,
+    createExerciseStatus,
+    handleCreateExercise,
     handleAddSet,
     handleToggleSetCompleted,
     updateSetStatus,
@@ -40,11 +43,14 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
           <h2>{selectedWorkout.name}</h2>
           <p>Started: {new Date(selectedWorkout.started_at).toLocaleString()}</p>
           {workoutExercises.length === 0 && <p>No exercises yet.</p>}
-          {workoutExercises.map((exercise) => (
+          {workoutExercises.map((exercise, index) => (
             <ExerciseBlock
               key={exercise.id}
               exercise={exercise}
               sets={workoutSets.filter((set) => set.workout_exercise_id === exercise.id)}
+              isFirst={index === 0}
+              isLast={index === workoutExercises.length - 1}
+              onMove={(direction) => void handleMoveExercise(exercise.id, direction)}
               isEditDisabled={isUpdatingSet || isReloadingSet}
               onEdit={handleEditButton}
               isBusy={isBusy}
@@ -59,6 +65,8 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
             isBusy={isBusy}
             status={addExerciseStatus}
             onAdd={(choice) => void handleAddExercise(choice)}
+            createStatus={createExerciseStatus}
+            onCreate={handleCreateExercise}
           />
           <p>{updateSetStatus}</p>
           {editingSet && (

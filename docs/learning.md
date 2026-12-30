@@ -7,16 +7,16 @@ Updated: 2026-12-30.
 - Milestone 1 editing/conflict recovery is complete.
 - Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), exercise library endpoints + DB tests (`exercises.go`, `db_test.go`), and `GET`/`POST`/`PUT .../order` workout exercise endpoints (`workout_exercises.go`, `main.go`).
 
-## Active exercise — review web slice 4 (`apps/web/src/AddExerciseForm.tsx`, `handleAddExercise`)
+## Active exercise — review web slice 6 (`handleMoveExercise` in `apps/web/src/useWorkoutDetail.ts`)
 
-- **Done:** `workout_sets` API; web slices for blocks and editing, "Add set", completion checkbox, and choosing an exercise to add. User explained safe-retry IDs and stale revisions.
-- **Next (user):** Answer: what happens if you add Bench Press twice on purpose, and why is that not treated as a retry?
-- **Then (agent):** Slice 5: create a custom exercise from the chooser.
+- **Done:** `workout_sets` API; web slices for blocks and editing, "Add set", completion checkbox, exercise chooser, custom exercises, and reordering. User explained safe-retry IDs, stale revisions, and the case-insensitive unique index.
+- **Next (user):** Answer: after adding a block, why raise the workout revision by 1 locally instead of fetching the latest revision?
+- **Then (agent):** Slice 7, the last Milestone 2 feature: rename custom exercises in the app (`PUT /api/custom-exercises/{id}`).
 - User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
 
 ## Queued next steps
 
-1. Agent-led web slice: reorder exercise blocks (`PUT .../exercises/order`; the web app must track the workout revision, which adding a block raises).
+1. Bring the database diagram in `PLAN.md` up to date with migrations 6–7.
 
 ## Essential constraints
 

@@ -28,3 +28,20 @@ export async function fetchExerciseLibrary(): Promise<ExerciseLibrary> {
   const library: ExerciseLibrary = await response.json();
   return library;
 }
+
+export type CreateCustomExerciseRequest = { id: string; name: string };
+
+export async function createCustomExercise(
+  request: CreateCustomExerciseRequest,
+): Promise<CustomExercise> {
+  const response = await fetch("/api/custom-exercises", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+  const exercise: CustomExercise = await response.json();
+  return exercise;
+}

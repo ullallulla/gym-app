@@ -1,9 +1,17 @@
 import { useRef, useState } from "react";
 import { fetchWorkout, generateUuid, type Workout } from "./workouts";
-import { fetchExerciseLibrary, type ExerciseChoice, type ExerciseLibrary } from "./exercises";
+import {
+  createCustomExercise,
+  fetchExerciseLibrary,
+  type CreateCustomExerciseRequest,
+  type CustomExercise,
+  type ExerciseChoice,
+  type ExerciseLibrary,
+} from "./exercises";
 import {
   createWorkoutExercise,
   fetchWorkoutExercises,
+  reorderWorkoutExercises,
   type CreateWorkoutExerciseRequest,
   type WorkoutExercise,
 } from "./workoutExercises";
@@ -51,13 +59,20 @@ export function useWorkoutDetail() {
   const [addExerciseStatus, setAddExerciseStatus] = useState("");
   const pendingExerciseRequests = useRef(new Map<string, CreateWorkoutExerciseRequest>());
 
+  const [isMovingExercise, setIsMovingExercise] = useState(false);
+  const [isCreatingExercise, setIsCreatingExercise] = useState(false);
+  const [createExerciseStatus, setCreateExerciseStatus] = useState("");
+  const pendingCustomExercises = useRef(new Map<string, CreateCustomExerciseRequest>());
+
   const isBusy =
     isLoadingDetail ||
     isUpdatingSet ||
     isReloadingSet ||
     isAddingSet ||
     isTogglingSet ||
-    isAddingExercise;
+    isAddingExercise ||
+    isCreatingExercise ||
+    isMovingExercise;
 
   async function loadWorkout(id: string) {
     if (isBusy) {
@@ -71,6 +86,7 @@ export function useWorkoutDetail() {
     setWorkoutSets([]);
     setExerciseStatus(null);
     setAddExerciseStatus("");
+    setCreateExerciseStatus("");
     setEditingSet(null);
     setUpdateSetStatus("");
     setHasSetConflict(false);
@@ -95,6 +111,43 @@ export function useWorkoutDetail() {
     }
   }
 
+  async function handleCreateExercise(name: string): Promise<CustomExercise | null> {
+    if (isBusy) {
+      return null;
+    }
+    setIsCreatingExercise(true);
+    setCreateExerciseStatus("Creating exercise...");
+
+    let request = pendingCustomExercises.current.get(name);
+    if (!request) {
+      request = { id: generateUuid(), name };
+      pendingCustomExercises.current.set(name, request);
+    }
+
+    try {
+      const savedExercise = await createCustomExercise(request);
+      pendingCustomExercises.current.delete(name);
+      setExerciseLibrary((library) => ({
+        ...library,
+        custom: [
+          ...library.custom.filter((exercise) => exercise.id !== savedExercise.id),
+          savedExercise,
+        ].sort((a, b) => a.name.localeCompare(b.name)),
+      }));
+      setCreateExerciseStatus("");
+      return savedExercise;
+    } catch (error) {
+      if (error instanceof ApiError && error.status < 500) {
+        pendingCustomExercises.current.delete(name);
+      }
+      const message = error instanceof Error ? error.message : "Unknown error";
+      setCreateExerciseStatus(`Error: ${message}`);
+      return null;
+    } finally {
+      setIsCreatingExercise(false);
+    }
+  }
+
   async function handleAddExercise(choice: ExerciseChoice) {
     if (!selectedWorkout || isBusy) {
       return;
@@ -104,6 +157,7 @@ export function useWorkoutDetail() {
 
     const pendingKey = `${selectedWorkout.id}:${choice.id}`;
     let request = pendingExerciseRequests.current.get(pendingKey);
+
     if (!request) {
       request =
         choice.kind === "preset"
@@ -119,6 +173,7 @@ export function useWorkoutDetail() {
         ...currentExercises.filter((exercise) => exercise.id !== savedExercise.id),
         savedExercise,
       ]);
+      setSelectedWorkout((workout) => workout && { ...workout, revision: workout.revision + 1 });
       setAddExerciseStatus("");
     } catch (error) {
       if (error instanceof ApiError && error.status < 500) {
@@ -128,6 +183,55 @@ export function useWorkoutDetail() {
       setAddExerciseStatus(`Error: ${message}`);
     } finally {
       setIsAddingExercise(false);
+    }
+  }
+
+  async function handleMoveExercise(exerciseId: string, direction: "up" | "down") {
+    if (!selectedWorkout || isBusy) {
+      return;
+    }
+    const from = workoutExercises.findIndex((exercise) => exercise.id === exerciseId);
+    const to = direction === "up" ? from - 1 : from + 1;
+    if (from === -1 || to < 0 || to >= workoutExercises.length) {
+      return;
+    }
+    const reordered = [...workoutExercises];
+    [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
+
+    setIsMovingExercise(true);
+    setExerciseStatus(null);
+
+    try {
+      const result = await reorderWorkoutExercises(selectedWorkout.id, {
+        exercise_ids: reordered.map((exercise) => exercise.id),
+        expected_revision: selectedWorkout.revision,
+      });
+      const saved = new Map(result.exercises.map((exercise) => [exercise.id, exercise]));
+      setWorkoutExercises(
+        reordered.map((exercise) => ({ ...exercise, ...saved.get(exercise.id) })),
+      );
+      setSelectedWorkout({ ...selectedWorkout, revision: result.workout_revision });
+    } catch (error) {
+      let message = error instanceof Error ? `Error: ${error.message}` : "Error: Unknown error";
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          const [workout, exercises, sets] = await Promise.all([
+            fetchWorkout(selectedWorkout.id),
+            fetchWorkoutExercises(selectedWorkout.id),
+            fetchWorkoutSets(selectedWorkout.id),
+          ]);
+          setSelectedWorkout(workout);
+          setWorkoutExercises(exercises);
+          setWorkoutSets(sets);
+          message = "This workout was changed elsewhere. Showing the latest version.";
+        } catch {
+          message =
+            "This workout was changed elsewhere. Reload the workout to see the latest version.";
+        }
+      }
+      setExerciseStatus({ exerciseId, message });
+    } finally {
+      setIsMovingExercise(false);
     }
   }
 
@@ -304,11 +408,14 @@ export function useWorkoutDetail() {
     exerciseStatus,
     exerciseLibrary,
     addExerciseStatus,
+    createExerciseStatus,
     isBusy,
     setEditReps,
     setEditWeightKg,
     loadWorkout,
+    handleCreateExercise,
     handleAddExercise,
+    handleMoveExercise,
     handleAddSet,
     handleToggleSetCompleted,
     handleUpdateWorkoutSet,
