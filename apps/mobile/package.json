@@ -1,7 +1,13 @@
 {
   "name": "mobile",
   "version": "0.0.0",
+  "private": true,
   "main": "index.ts",
+  "scripts": {
+    "start": "EXPO_NO_TELEMETRY=1 expo start",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run"
+  },
   "dependencies": {
     "expo": "~58.1.5",
     "expo-crypto": "~58.0.9",
@@ -12,11 +18,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
-    "typescript": "~6.0.3"
-  },
-  "scripts": {
-    "start": "EXPO_NO_TELEMETRY=1 expo start",
-    "typecheck": "tsc --noEmit"
-  },
-  "private": true
+    "typescript": "~6.0.3",
+    "vite-plus": "catalog:"
+  }
 }

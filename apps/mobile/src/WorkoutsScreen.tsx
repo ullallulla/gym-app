@@ -3,7 +3,11 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-na
 import { useSQLiteContext } from "expo-sqlite";
 import { addWorkout, listWorkouts, type Workout } from "./database";
 
-export function WorkoutsScreen() {
+type WorkoutsScreenProps = {
+  onSelect: (workout: Workout) => void;
+};
+
+export function WorkoutsScreen({ onSelect }: WorkoutsScreenProps) {
   const db = useSQLiteContext();
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [name, setName] = useState("");
@@ -63,10 +67,10 @@ export function WorkoutsScreen() {
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={<Text style={styles.detail}>No workouts yet.</Text>}
         renderItem={({ item }) => (
-          <View style={styles.row}>
+          <Pressable accessibilityRole="button" style={styles.row} onPress={() => onSelect(item)}>
             <Text style={styles.name}>{item.name}</Text>
             <Text style={styles.detail}>{new Date(item.started_at).toLocaleString()}</Text>
-          </View>
+          </Pressable>
         )}
       />
     </View>
