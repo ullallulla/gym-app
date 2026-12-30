@@ -19,6 +19,7 @@ import {
   addWorkoutSet,
   createCustomExercise,
   deleteWorkout,
+  deleteWorkoutExercise,
   deleteWorkoutSet,
   listExerciseChoices,
   listWorkoutExercises,
@@ -120,6 +121,24 @@ export function WorkoutScreen({ workout, onBack }: WorkoutScreenProps) {
               onPress={() => void save(() => addWorkoutSet(db, exercise.id))}
             >
               <Text style={styles.link}>Add set</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${exercise.exercise_name}`}
+              style={styles.secondaryButton}
+              onPress={() =>
+                Alert.alert(`Delete ${exercise.exercise_name}?`, "Its sets are deleted too.", [
+                  { text: "Cancel", style: "cancel" },
+                  {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress: () =>
+                      void save(() => deleteWorkoutExercise(db, workout.id, exercise.id)),
+                  },
+                ])
+              }
+            >
+              <Text style={styles.deleteText}>Delete exercise</Text>
             </Pressable>
           </View>
         ))}

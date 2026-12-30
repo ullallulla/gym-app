@@ -187,3 +187,29 @@ export function deleteWorkout(db: SQLiteDatabase, workoutId: string): Promise<vo
     );
   });
 }
+
+export function deleteWorkoutExercise(
+  db: SQLiteDatabase,
+  workoutId: string,
+  exerciseId: string,
+): Promise<void> {
+  return writeInTransaction(db, async () => {
+    await db.runAsync(
+      `DELETE FROM workout_sets
+      WHERE workout_exercise_id = ?`,
+      exerciseId,
+    );
+    await db.runAsync(
+      `DELETE FROM workout_exercises
+      WHERE id = ? AND workout_id = ?`,
+      exerciseId,
+      workoutId,
+    );
+    await db.runAsync(
+      `UPDATE workouts
+      SET revision = revision + 1
+      WHERE id = ?`,
+      workoutId,
+    );
+  });
+}

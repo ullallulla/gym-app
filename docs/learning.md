@@ -1,6 +1,6 @@
 # Learning checkpoint
 
-Updated: 2026-12-30.
+Updated: 2026-12-31.
 
 ## Current progress
 
@@ -13,11 +13,12 @@ Updated: 2026-12-30.
 
 - **Decided by the user:** Phone app first, for Android and iOS (tested on Android); offline, no account, manual backups. One backup file works in both apps, then opt-in sync; Google sign-in later (`PLAN.md`).
 - **Done:** Expo SDK 58 app in `apps/mobile`. User wrote workout saving and deletion, numbered migrations, and the preset migration. Agent added custom exercises, blocks, sets, foreign keys, the workout screen, and SQLite tests.
-- **Next (user):** Log and delete a workout on the phone, and explain why the phone needs no expected revision.
-- **Then:** Delete exercise, renaming, and reordering on the phone, one small slice at a time.
+- **Done, confirmed by user on the phone:** logging a workout, restarting, deleting it. User wrote exercise deletion; agent added button and tests.
+- **Next (user):** Try deleting an exercise on the phone, then write workout renaming.
+- **Then:** Reordering exercises, in small slices.
 - Recheck later: which phones can sync after pruning (`pruned_through_sequence`).
 - Recheck later: exercise names live only in `custom_exercises`; blocks store its ID.
-- User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
+- User prefers small cases with concrete example rows or pictures and a skeleton.
 
 ## Essential constraints
 
@@ -27,7 +28,7 @@ Updated: 2026-12-30.
 
 ## Latest verification
 
-- 2026-12-30: Phone app tests, type check, and Android bundle passed (agent-run); new screen not yet tried on a phone.
+- 2026-12-31: Phone app tests and type check passed, including exercise deletion (agent-run).
 - 2026-12-30: All Go tests passed against `gym_app_test`, including workout deletion (agent-run).
 - 2026-12-30: Web `vp check` and build passed (agent-run).
 

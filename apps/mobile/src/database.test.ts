@@ -8,6 +8,7 @@ import {
   addWorkoutSet,
   createCustomExercise,
   deleteWorkout,
+  deleteWorkoutExercise,
   deleteWorkoutSet,
   listExerciseChoices,
   listWorkoutExercises,
@@ -124,6 +125,41 @@ test("deleting a workout removes only its own exercises and sets", async () => {
   expect(await listWorkouts(db)).toEqual([expect.objectContaining({ id: other.id })]);
   expect(await listWorkoutExercises(db, workout.id)).toEqual([]);
   expect((await listWorkoutExercises(db, other.id))[0].sets).toHaveLength(1);
+});
+
+async function openWorkoutWithTwoExercises() {
+  const opened = await openWorkout();
+  const { db, workout } = opened;
+  const deadlift = (await listExerciseChoices(db)).find((choice) => choice.name === "Deadlift")!;
+  await addWorkoutExercise(db, workout.id, deadlift);
+  for (const exercise of await listWorkoutExercises(db, workout.id)) {
+    await addWorkoutSet(db, exercise.id);
+  }
+  return opened;
+}
+
+test("deleting an exercise removes only its own sets", async () => {
+  const { raw, db, workout } = await openWorkoutWithTwoExercises();
+  const [first, second] = await listWorkoutExercises(db, workout.id);
+
+  await deleteWorkoutExercise(db, workout.id, first.id);
+
+  expect(await listWorkoutExercises(db, workout.id)).toEqual([second]);
+  expect(raw.prepare("SELECT id FROM workout_sets").all()).toHaveLength(1);
+  expect((await listWorkouts(db))[0].revision).toBe(4);
+});
+
+test("a failed exercise deletion keeps its sets", async () => {
+  const { raw, db, workout } = await openWorkoutWithTwoExercises();
+  const before = await listWorkoutExercises(db, workout.id);
+  raw.exec(`CREATE TRIGGER fail_revision BEFORE UPDATE ON workouts
+    BEGIN SELECT RAISE(ABORT, 'planned failure'); END`);
+
+  await expect(deleteWorkoutExercise(db, workout.id, before[0].id)).rejects.toThrow(
+    /planned failure/,
+  );
+
+  expect(await listWorkoutExercises(db, workout.id)).toEqual(before);
 });
 
 test("custom exercise names are unique without regard to case", async () => {
