@@ -1,27 +1,22 @@
 import { useState } from "react";
 import { fetchWorkout, type Workout } from "./workouts";
-import {
-  createWorkoutSet,
-  fetchWorkoutSets,
-  updateWorkoutSet,
-  type WorkoutSet,
-} from "./workoutSets";
+import { fetchWorkoutExercises, type WorkoutExercise } from "./workoutExercises";
+import { fetchWorkoutSets, updateWorkoutSet, type WorkoutSet } from "./workoutSets";
 import { ApiError } from "./api";
 
 export type WorkoutDetailState = ReturnType<typeof useWorkoutDetail>;
+
+function parseOptionalNumber(value: string): number | null {
+  return value.trim() === "" ? null : Number(value);
+}
 
 export function useWorkoutDetail() {
   const [selectedWorkout, setSelectedWorkout] = useState<Workout | null>(null);
   const [detailStatus, setDetailStatus] = useState("");
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [workoutExercises, setWorkoutExercises] = useState<WorkoutExercise[]>([]);
   const [workoutSets, setWorkoutSets] = useState<WorkoutSet[]>([]);
-  const [exerciseName, setExerciseName] = useState("");
-  const [reps, setReps] = useState("");
-  const [weightKg, setWeightKg] = useState("");
-  const [isCreatingSet, setIsCreatingSet] = useState(false);
-  const [createSetStatus, setCreateSetStatus] = useState("");
   const [editingSet, setEditingSet] = useState<WorkoutSet | null>(null);
-  const [editExerciseName, setEditExerciseName] = useState("");
   const [editReps, setEditReps] = useState("");
   const [editWeightKg, setEditWeightKg] = useState("");
   const [isUpdatingSet, setIsUpdatingSet] = useState(false);
@@ -29,29 +24,30 @@ export function useWorkoutDetail() {
   const [hasSetConflict, setHasSetConflict] = useState(false);
   const [isReloadingSet, setIsReloadingSet] = useState(false);
 
-  const isBusy = isLoadingDetail || isCreatingSet || isUpdatingSet || isReloadingSet;
+  const isBusy = isLoadingDetail || isUpdatingSet || isReloadingSet;
 
   async function loadWorkout(id: string) {
-    if (isLoadingDetail || isCreatingSet || isUpdatingSet || isReloadingSet) {
+    if (isLoadingDetail || isUpdatingSet || isReloadingSet) {
       return;
     }
 
     setDetailStatus("Loading...");
     setIsLoadingDetail(true);
     setSelectedWorkout(null);
+    setWorkoutExercises([]);
     setWorkoutSets([]);
-    setExerciseName("");
-    setReps("");
-    setWeightKg("");
-    setCreateSetStatus("");
     setEditingSet(null);
     setUpdateSetStatus("");
     setHasSetConflict(false);
 
     try {
-      const workout = await fetchWorkout(id);
-      const sets = await fetchWorkoutSets(id);
+      const [workout, exercises, sets] = await Promise.all([
+        fetchWorkout(id),
+        fetchWorkoutExercises(id),
+        fetchWorkoutSets(id),
+      ]);
       setSelectedWorkout(workout);
+      setWorkoutExercises(exercises);
       setDetailStatus("Loaded");
       setWorkoutSets(sets);
     } catch (error) {
@@ -62,43 +58,25 @@ export function useWorkoutDetail() {
     }
   }
 
-  async function handleCreateWorkoutSet() {
-    if (!selectedWorkout || isCreatingSet || isReloadingSet) {
-      return;
-    }
-    setIsCreatingSet(true);
-    setCreateSetStatus("Saving...");
-    try {
-      const createdSet = await createWorkoutSet(selectedWorkout.id, {
-        exercise_name: exerciseName.trim(),
-        reps: Number(reps),
-        weight_kg: Number(weightKg),
-      });
-      setWorkoutSets((currentSets) => [...currentSets, createdSet]);
-      setExerciseName("");
-      setReps("");
-      setWeightKg("");
-      setCreateSetStatus("Set added");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown error";
-      setCreateSetStatus(`Error: ${message}`);
-    } finally {
-      setIsCreatingSet(false);
-    }
-  }
-
   async function handleUpdateWorkoutSet() {
-    if (!editingSet || isUpdatingSet || isLoadingDetail || hasSetConflict || isReloadingSet) {
+    if (
+      !selectedWorkout ||
+      !editingSet ||
+      isUpdatingSet ||
+      isLoadingDetail ||
+      hasSetConflict ||
+      isReloadingSet
+    ) {
       return;
     }
     setIsUpdatingSet(true);
     setUpdateSetStatus("Editing...");
 
     try {
-      const updatedSet = await updateWorkoutSet(editingSet.workout_id, editingSet.id, {
-        exercise_name: editExerciseName.trim(),
-        reps: Number(editReps),
-        weight_kg: Number(editWeightKg),
+      const updatedSet = await updateWorkoutSet(selectedWorkout.id, editingSet.id, {
+        reps: parseOptionalNumber(editReps),
+        weight_kg: parseOptionalNumber(editWeightKg),
+        completed_at: editingSet.completed_at,
         expected_revision: editingSet.revision,
       });
       setWorkoutSets((currentSets) =>
@@ -122,11 +100,11 @@ export function useWorkoutDetail() {
 
   async function handleReloadWorkoutSet() {
     if (
+      !selectedWorkout ||
       !editingSet ||
       !hasSetConflict ||
       isReloadingSet ||
       isUpdatingSet ||
-      isCreatingSet ||
       isLoadingDetail
     ) {
       return;
@@ -134,7 +112,7 @@ export function useWorkoutDetail() {
     setIsReloadingSet(true);
     setUpdateSetStatus("Reloading latest set...");
     try {
-      const sets = await fetchWorkoutSets(editingSet.workout_id);
+      const sets = await fetchWorkoutSets(selectedWorkout.id);
       setWorkoutSets(sets);
       const latestSet = sets.find((set) => set.id === editingSet.id);
 
@@ -157,9 +135,8 @@ export function useWorkoutDetail() {
       return;
     }
     setEditingSet(workoutSet);
-    setEditExerciseName(workoutSet.exercise_name);
-    setEditReps(String(workoutSet.reps));
-    setEditWeightKg(String(workoutSet.weight_kg));
+    setEditReps(String(workoutSet.reps ?? ""));
+    setEditWeightKg(String(workoutSet.weight_kg ?? ""));
     setUpdateSetStatus("");
     setHasSetConflict(false);
   }
@@ -176,14 +153,9 @@ export function useWorkoutDetail() {
   return {
     selectedWorkout,
     detailStatus,
+    workoutExercises,
     workoutSets,
-    exerciseName,
-    reps,
-    weightKg,
-    isCreatingSet,
-    createSetStatus,
     editingSet,
-    editExerciseName,
     editReps,
     editWeightKg,
     isUpdatingSet,
@@ -191,14 +163,9 @@ export function useWorkoutDetail() {
     hasSetConflict,
     isReloadingSet,
     isBusy,
-    setExerciseName,
-    setReps,
-    setWeightKg,
-    setEditExerciseName,
     setEditReps,
     setEditWeightKg,
     loadWorkout,
-    handleCreateWorkoutSet,
     handleUpdateWorkoutSet,
     handleReloadWorkoutSet,
     handleEditButton,

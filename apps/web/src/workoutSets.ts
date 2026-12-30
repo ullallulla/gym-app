@@ -3,21 +3,26 @@ import { toApiError } from "./api";
 export type WorkoutSet = {
   id: string;
   user_id: string;
-  workout_id: string;
-  exercise_name: string;
-  reps: number;
-  weight_kg: number;
+  workout_exercise_id: string;
+  position: number;
+  reps: number | null;
+  weight_kg: number | null;
+  completed_at: string | null;
   created_at: string;
   revision: number;
 };
 
 export type CreateWorkoutSetRequest = {
-  exercise_name: string;
-  reps: number;
-  weight_kg: number;
+  id?: string;
+  workout_exercise_id: string;
+  reps: number | null;
+  weight_kg: number | null;
 };
 
-export type UpdateWorkoutSetRequest = CreateWorkoutSetRequest & {
+export type UpdateWorkoutSetRequest = {
+  reps: number | null;
+  weight_kg: number | null;
+  completed_at: string | null;
   expected_revision: number;
 };
 

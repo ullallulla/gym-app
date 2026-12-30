@@ -1,22 +1,22 @@
 # Learning checkpoint
 
-Updated: 2026-12-29.
+Updated: 2026-12-30.
 
 ## Current progress
 
 - Milestone 1 editing/conflict recovery is complete.
 - Milestone 2 completed: workout-create retries, migrations 5–7 (`00006_add_exercises_and_processed_operations.sql`, `00007_add_workout_exercises.sql`), `ownership_fixture.sql`, Go `package main` split, React `App.tsx` split, Milestone 2 schema design (`PLAN.md`), `processed_operations` helpers (`operations.go`), exercise library endpoints + DB tests (`exercises.go`, `db_test.go`), and `GET`/`POST`/`PUT .../order` workout exercise endpoints (`workout_exercises.go`, `main.go`).
 
-## Active exercise — review `workout_sets` API (`services/api/cmd/server/workout_sets.go`)
+## Active exercise — review web slice 1 (`apps/web/src/ExerciseBlock.tsx`, `WorkoutDetail.tsx`)
 
-- **Done:** list, create (with idempotent client IDs), and update use blocks, with DB tests. User wrote the core SQL and explained rollback and revision conflicts; agent wrote the rest.
-- **Next (user):** Answer: a create succeeded, the set was then edited to 12 reps, and the original create (10 reps) is retried. Which status and reps come back, and why?
-- **Then (agent):** Start the web UI, one reviewable slice at a time. First slice: show blocks and their sets.
+- **Done:** `workout_sets` API complete. Web shows exercise blocks with their sets and edits reps/kg; the old add-set form was removed because it used the old format.
+- **Next (user):** View Push day in the browser. The `completed_at` full-replacement (`PUT`) question has been covered.
+- **Then (agent):** Slice 2: "Add set" button per block, with prefilling and a client-generated ID.
 - User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
 
 ## Queued next steps
 
-1. Agent-led web UI: exercise chooser, blocks, completion checkmarks (`completed_at` from the device clock), prefilling, reordering, and client-generated set IDs. `apps/web/src/workoutSets.ts` still uses the old set format.
+1. Agent-led web slices: completion checkmarks (`completed_at` from the device clock), exercise chooser, reordering.
 
 ## Essential constraints
 
@@ -27,7 +27,7 @@ Updated: 2026-12-29.
 ## Latest verification
 
 - 2026-12-29: `gofmt`, `go vet`, and all Go tests passed against `gym_app_test` (agent-run).
-- 2026-12-17, user-reported: exercise list/create/update DB tests passed.
+- 2026-12-30: `vp check` and `vp run build` passed in `apps/web` (agent-run). `vp check` at the root fails only on existing formatting in `PLAN.md` and `package.json`.
 
 ## Startup
 

@@ -1,9 +1,11 @@
+import { ExerciseBlock } from "./ExerciseBlock";
 import type { WorkoutDetailState } from "./useWorkoutDetail";
 
 export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
   const {
     detailStatus,
     selectedWorkout,
+    workoutExercises,
     workoutSets,
     isUpdatingSet,
     isReloadingSet,
@@ -11,26 +13,17 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
     updateSetStatus,
     editingSet,
     handleUpdateWorkoutSet,
-    editExerciseName,
-    setEditExerciseName,
     editReps,
     setEditReps,
     editWeightKg,
     setEditWeightKg,
     hasSetConflict,
-    isCreatingSet,
     handleReloadWorkoutSet,
-    createSetStatus,
-    handleCreateWorkoutSet,
-    exerciseName,
-    setExerciseName,
-    setReps,
-    reps,
-    weightKg,
-    setWeightKg,
     handleCancelEdit,
     isBusy,
   } = detail;
+
+  const isSetCompleted = editingSet !== null && editingSet.completed_at !== null;
 
   return (
     <>
@@ -39,25 +32,16 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
         <section>
           <h2>{selectedWorkout.name}</h2>
           <p>Started: {new Date(selectedWorkout.started_at).toLocaleString()}</p>
-          <p>Sets: {workoutSets.length}</p>
-          {workoutSets.length > 0 ? (
-            <ul>
-              {workoutSets.map((workoutSet) => (
-                <li key={workoutSet.id}>
-                  <button
-                    type="button"
-                    disabled={isUpdatingSet || isReloadingSet}
-                    onClick={() => handleEditButton(workoutSet)}
-                  >
-                    Edit
-                  </button>
-                  {workoutSet.exercise_name}: {workoutSet.reps} reps * {workoutSet.weight_kg} kg.
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>No sets logged yet.</p>
-          )}
+          {workoutExercises.length === 0 && <p>No exercises yet.</p>}
+          {workoutExercises.map((exercise) => (
+            <ExerciseBlock
+              key={exercise.id}
+              exercise={exercise}
+              sets={workoutSets.filter((set) => set.workout_exercise_id === exercise.id)}
+              isEditDisabled={isUpdatingSet || isReloadingSet}
+              onEdit={handleEditButton}
+            />
+          ))}
           <p>{updateSetStatus}</p>
           {editingSet && (
             <form
@@ -67,20 +51,11 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
               }}
             >
               <p>
-                Editing: <label htmlFor="edit-exercise">Exercise</label>
-                <input
-                  id="edit-exercise"
-                  type="text"
-                  required
-                  disabled={isUpdatingSet}
-                  value={editExerciseName}
-                  onChange={(event) => setEditExerciseName(event.target.value)}
-                />{" "}
-                — <label htmlFor="edit-reps">Reps</label>
+                Editing: <label htmlFor="edit-reps">Reps</label>
                 <input
                   id="edit-reps"
                   type="number"
-                  required
+                  required={isSetCompleted}
                   disabled={isUpdatingSet}
                   min="1"
                   step="1"
@@ -91,7 +66,7 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
                 <input
                   id="edit-weight"
                   type="number"
-                  required
+                  required={isSetCompleted}
                   disabled={isUpdatingSet}
                   min="0"
                   step="any"
@@ -121,48 +96,6 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
               )}
             </form>
           )}
-          <p>{createSetStatus}</p>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void handleCreateWorkoutSet();
-            }}
-          >
-            <label htmlFor="set-exercise">Exercise</label>
-            <input
-              id="set-exercise"
-              required
-              disabled={isCreatingSet || isReloadingSet}
-              type="text"
-              value={exerciseName}
-              onChange={(event) => setExerciseName(event.target.value)}
-            />
-            <label htmlFor="set-reps">Reps</label>
-            <input
-              id="set-reps"
-              required
-              disabled={isCreatingSet || isReloadingSet}
-              type="number"
-              value={reps}
-              min="1"
-              step="1"
-              onChange={(event) => setReps(event.target.value)}
-            />
-            <label htmlFor="set-weight">Weight</label>
-            <input
-              id="set-weight"
-              required
-              disabled={isCreatingSet || isReloadingSet}
-              type="number"
-              min="0"
-              step="any"
-              value={weightKg}
-              onChange={(event) => setWeightKg(event.target.value)}
-            />
-            <button type="submit" disabled={isCreatingSet || isReloadingSet}>
-              Add set
-            </button>
-          </form>
         </section>
       ) : (
         <p>Select a workout</p>
