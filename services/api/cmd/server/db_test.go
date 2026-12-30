@@ -230,27 +230,25 @@ func TestCreateWorkoutConflictAndOwnershipDB(t *testing.T) {
 	}
 }
 
-func TestUpdateWorkoutSetDB(t *testing.T) {
-	pool := openTestPool(t)
-	app := &application{pool: pool}
+const (
+	testWorkoutID       = "11111111-1111-4111-8111-111111111111"
+	testSecondWorkoutID = "22222222-2222-4222-8222-222222222222"
+	testOtherWorkoutID  = "33333333-3333-4333-8333-333333333333"
+	testBlockID         = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	testOtherBlockID    = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	testSetID           = "44444444-4444-4444-8444-444444444444"
+	testOtherSetID      = "55555555-5555-4555-8555-555555555555"
+)
 
-	workoutID := "11111111-1111-4111-8111-111111111111"
-	secondWorkoutID := "22222222-2222-4222-8222-222222222222"
-	otherWorkoutID := "33333333-3333-4333-8333-333333333333"
-	blockID := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	otherBlockID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	setID := "44444444-4444-4444-8444-444444444444"
-	otherSetID := "55555555-5555-4555-8555-555555555555"
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+func seedWorkoutSets(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
 
 	if _, err := pool.Exec(ctx,
 		`INSERT INTO workouts (id, user_id, name, started_at)
 		VALUES ($1, 'local-dev', 'Push day', now()),
 			($2, 'local-dev', 'Pull day', now()),
 			($3, 'other-user', 'Private', now())`,
-		workoutID, secondWorkoutID, otherWorkoutID,
+		testWorkoutID, testSecondWorkoutID, testOtherWorkoutID,
 	); err != nil {
 		t.Fatalf("insert workouts: %v", err)
 	}
@@ -261,17 +259,29 @@ func TestUpdateWorkoutSetDB(t *testing.T) {
 			($1::uuid, 'local-dev', $3::uuid),
 			($2::uuid, 'other-user', $4::uuid)
 		) AS b (id, user_id, workout_id)`,
-		blockID, otherBlockID, workoutID, otherWorkoutID,
+		testBlockID, testOtherBlockID, testWorkoutID, testOtherWorkoutID,
 	); err != nil {
 		t.Fatalf("insert workout exercises: %v", err)
 	}
 	if _, err := pool.Exec(ctx,
 		`INSERT INTO workout_sets (id, user_id, workout_exercise_id, position, reps, weight_kg)
 		VALUES ($1, 'local-dev', $3, 1, 10, 60), ($2, 'other-user', $4, 1, 5, 100)`,
-		setID, otherSetID, blockID, otherBlockID,
+		testSetID, testOtherSetID, testBlockID, testOtherBlockID,
 	); err != nil {
 		t.Fatalf("insert workout sets: %v", err)
 	}
+}
+
+func TestUpdateWorkoutSetDB(t *testing.T) {
+	pool := openTestPool(t)
+	app := &application{pool: pool}
+
+	workoutID, secondWorkoutID, otherWorkoutID, blockID, setID, otherSetID := testWorkoutID, testSecondWorkoutID, testOtherWorkoutID, testBlockID, testSetID, testOtherSetID
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	seedWorkoutSets(t, ctx, pool)
 
 	update := func(workoutID, setID, body string, wantStatus int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -329,6 +339,105 @@ func TestUpdateWorkoutSetDB(t *testing.T) {
 		update(tc.workoutID, tc.setID, fmt.Sprintf(`{"reps":1,"weight_kg":1,"expected_revision":%d}`, tc.revision), tc.wantStatus)
 		assertTwoUpdates(tc.name)
 	}
+}
+
+func TestDeleteWorkoutSetDB(t *testing.T) {
+	pool := openTestPool(t)
+	app := &application{pool: pool}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	seedWorkoutSets(t, ctx, pool)
+	if _, err := pool.Exec(ctx, `UPDATE workout_sets SET revision = 2 WHERE id = $1`, testSetID); err != nil {
+		t.Fatalf("set starting revision: %v", err)
+	}
+
+	remove := func(workoutID, setID string, revision, wantStatus int) {
+		t.Helper()
+		doJSON(t, app.deleteWorkoutSet, http.MethodDelete,
+			fmt.Sprintf("/api/workouts/%s/sets/%s?expected_revision=%d", workoutID, setID, revision),
+			"", map[string]string{"id": workoutID, "setID": setID}, wantStatus)
+	}
+
+	assertState := func(after string, wantSets int, wantBlockRevision, wantSequence int64, wantEvents int) {
+		t.Helper()
+		var sets, events int
+		var blockRevision, sequence int64
+		if err := pool.QueryRow(ctx, `SELECT
+			(SELECT COUNT(*) FROM workout_sets),
+			(SELECT revision FROM workout_exercises WHERE id = $1),
+			COALESCE((SELECT last_sequence FROM user_change_counters WHERE user_id = 'local-dev'), 0),
+			(SELECT COUNT(*) FROM change_log WHERE operation = 'delete')`, testBlockID,
+		).Scan(&sets, &blockRevision, &sequence, &events); err != nil {
+			t.Fatalf("read state after %s: %v", after, err)
+		}
+		if sets != wantSets || blockRevision != wantBlockRevision || sequence != wantSequence || events != wantEvents {
+			t.Fatalf("after %s: sets=%d block revision=%d last_sequence=%d delete events=%d, want %d, %d, %d, %d",
+				after, sets, blockRevision, sequence, events, wantSets, wantBlockRevision, wantSequence, wantEvents)
+		}
+	}
+
+	rejected := []struct {
+		name, workoutID, setID string
+		revision, wantStatus   int
+	}{
+		{"stale revision", testWorkoutID, testSetID, 1, http.StatusConflict},
+		{"other user's set", testOtherWorkoutID, testOtherSetID, 1, http.StatusNotFound},
+		{"other user's set through own workout", testWorkoutID, testOtherSetID, 1, http.StatusNotFound},
+		{"own set through wrong workout", testSecondWorkoutID, testSetID, 2, http.StatusNotFound},
+	}
+	for _, tc := range rejected {
+		remove(tc.workoutID, tc.setID, tc.revision, tc.wantStatus)
+		assertState(tc.name, 2, 1, 0, 0)
+	}
+
+	// An event already using sequence 1 makes the handler's change-log insert fail.
+	if _, err := pool.Exec(ctx, `INSERT INTO user_change_counters (user_id, last_sequence) VALUES ('local-dev', 0)`); err != nil {
+		t.Fatalf("insert counter: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO change_log
+		(user_id, sequence, entity_type, entity_id, operation, revision, payload)
+		VALUES ('local-dev', 1, 'workout', $1, 'create', 1, '{}')`, testWorkoutID); err != nil {
+		t.Fatalf("insert blocking event: %v", err)
+	}
+	remove(testWorkoutID, testSetID, 2, http.StatusInternalServerError)
+	assertState("failed event insert", 2, 1, 0, 0)
+	if _, err := pool.Exec(ctx, `DELETE FROM change_log`); err != nil {
+		t.Fatalf("remove blocking event: %v", err)
+	}
+
+	remove(testWorkoutID, testSetID, 2, http.StatusNoContent)
+	assertState("delete", 1, 2, 1, 1)
+
+	var eventRevision int64
+	var payloadMatches bool
+	if err := pool.QueryRow(ctx, `
+		SELECT revision, payload = jsonb_build_object('id', $1::text, 'workout_exercise_id', $2::text)
+		FROM change_log
+		WHERE user_id = 'local-dev' AND sequence = 1 AND entity_type = 'workout_set' AND entity_id = $1::text::uuid
+	`, testSetID, testBlockID).Scan(&eventRevision, &payloadMatches); err != nil {
+		t.Fatalf("read delete event: %v", err)
+	}
+	if eventRevision != 3 || !payloadMatches {
+		t.Fatalf("delete event revision=%d payload matches=%t, want 3, true", eventRevision, payloadMatches)
+	}
+
+	remove(testWorkoutID, testSetID, 2, http.StatusNotFound)
+	assertState("repeated delete", 1, 2, 1, 1)
+
+	// Retrying the original create must not bring a deleted set back.
+	newSetID := "66666666-6666-4666-8666-666666666666"
+	body := fmt.Sprintf(`{"id":%q,"workout_exercise_id":%q,"reps":5,"weight_kg":50}`, newSetID, testBlockID)
+	create := func(wantStatus int) {
+		t.Helper()
+		doJSON(t, app.createWorkoutSet, http.MethodPost, "/api/workouts/"+testWorkoutID+"/sets",
+			body, map[string]string{"id": testWorkoutID}, wantStatus)
+	}
+	create(http.StatusCreated)
+	remove(testWorkoutID, newSetID, 1, http.StatusNoContent)
+	create(http.StatusGone)
+	assertState("create retry after delete", 1, 4, 3, 2)
 }
 
 func TestListExercisesDB(t *testing.T) {

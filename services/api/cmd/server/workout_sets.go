@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -277,6 +278,10 @@ func (app *application) createWorkoutSet(w http.ResponseWriter, r *http.Request)
 				&existing.CreatedAt,
 				&existing.Revision,
 			)
+			if errors.Is(err, pgx.ErrNoRows) {
+				http.Error(w, "Workout set was deleted", http.StatusGone)
+				return
+			}
 			if err != nil {
 				log.Printf("load retried workout set: %v", err)
 				http.Error(w, "Could not create workout set", http.StatusInternalServerError)
@@ -590,6 +595,126 @@ func (app *application) updateWorkoutSet(w http.ResponseWriter, r *http.Request)
 		log.Printf("write workout set response: %v", err)
 	}
 
+}
+
+func (app *application) deleteWorkoutSet(w http.ResponseWriter, r *http.Request) {
+	var workoutID pgtype.UUID
+	if err := workoutID.Scan(r.PathValue("id")); err != nil {
+		http.Error(w, "Invalid workout ID", http.StatusBadRequest)
+		return
+	}
+
+	var workoutSetID pgtype.UUID
+	if err := workoutSetID.Scan(r.PathValue("setID")); err != nil {
+		http.Error(w, "Invalid workout set ID", http.StatusBadRequest)
+		return
+	}
+
+	expectedRevision, err := strconv.ParseInt(r.URL.Query().Get("expected_revision"), 10, 64)
+	if err != nil || expectedRevision <= 0 {
+		http.Error(w, "expected revision must be greater than zero", http.StatusBadRequest)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	tx, err := app.pool.Begin(ctx)
+	if err != nil {
+		log.Printf("begin workout set delete transaction: %v", err)
+		http.Error(w, "Could not delete workout set", http.StatusInternalServerError)
+		return
+	}
+
+	defer tx.Rollback(ctx)
+
+	userID := "local-dev"
+	var sequence int64
+
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO user_change_counters (user_id, last_sequence)
+		VALUES ($1, 1)
+		ON CONFLICT (user_id)
+		DO UPDATE SET last_sequence = user_change_counters.last_sequence + 1
+		RETURNING last_sequence
+	`, userID).Scan(&sequence); err != nil {
+		log.Printf("allocate workout set delete sequence: %v", err)
+		http.Error(w, "Could not delete workout set", http.StatusInternalServerError)
+		return
+	}
+
+	var currentRevision int64
+	var blockID string
+	err = tx.QueryRow(ctx, `
+		SELECT ws.revision, ws.workout_exercise_id::text
+		FROM workout_sets ws
+		JOIN workout_exercises we
+			ON we.user_id = ws.user_id
+			AND we.id = ws.workout_exercise_id
+		WHERE ws.user_id = $1 AND we.workout_id = $2 AND ws.id = $3
+		FOR UPDATE
+	`, userID, workoutID, workoutSetID).Scan(&currentRevision, &blockID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, "Workout set not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		log.Printf("load workout set for delete: %v", err)
+		http.Error(w, "Could not delete workout set", http.StatusInternalServerError)
+		return
+	}
+
+	if currentRevision != expectedRevision {
+		http.Error(w, "Workout set has changed; reload and try again", http.StatusConflict)
+		return
+	}
+
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM workout_sets
+		WHERE user_id = $1 AND id = $2
+	`, userID, workoutSetID); err != nil {
+		log.Printf("delete workout set: %v", err)
+		http.Error(w, "Could not delete workout set", http.StatusInternalServerError)
+		return
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE workout_exercises
+		SET revision = revision + 1
+		WHERE user_id = $1 AND id = $2
+	`, userID, blockID); err != nil {
+		log.Printf("bump workout exercise revision for set delete: %v", err)
+		http.Error(w, "Could not delete workout set", http.StatusInternalServerError)
+		return
+	}
+
+	payload, err := json.Marshal(map[string]string{
+		"id":                  workoutSetID.String(),
+		"workout_exercise_id": blockID,
+	})
+	if err != nil {
+		log.Printf("serialize workout set delete event: %v", err)
+		http.Error(w, "Could not delete workout set", http.StatusInternalServerError)
+		return
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO change_log
+			(user_id, sequence, entity_type, entity_id, operation, revision, payload)
+		VALUES ($1, $2, 'workout_set', $3, 'delete', $4, $5)
+	`, userID, sequence, workoutSetID, currentRevision+1, payload); err != nil {
+		log.Printf("insert workout set delete event: %v", err)
+		http.Error(w, "Could not delete workout set", http.StatusInternalServerError)
+		return
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		log.Printf("commit workout set delete transaction: %v", err)
+		http.Error(w, "Could not delete workout set", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (ws *WorkoutSet) normalizeTimestamps() {

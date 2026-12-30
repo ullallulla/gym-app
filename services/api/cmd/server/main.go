@@ -76,6 +76,8 @@ func main() {
 
 	mux.HandleFunc("PUT /api/workouts/{id}/sets/{setID}", app.updateWorkoutSet)
 
+	mux.HandleFunc("DELETE /api/workouts/{id}/sets/{setID}", app.deleteWorkoutSet)
+
 	mux.HandleFunc("PUT /api/custom-exercises/{id}", app.updateCustomExercise)
 
 	mux.HandleFunc("PUT /api/workouts/{id}/exercises/order", app.reorderWorkoutExercises)
