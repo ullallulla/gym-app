@@ -23,6 +23,7 @@ import {
   deleteWorkoutSet,
   listExerciseChoices,
   listWorkoutExercises,
+  renameWorkout,
   updateWorkoutSet,
   type ExerciseChoice,
   type WorkoutExercise,
@@ -39,6 +40,8 @@ export function WorkoutScreen({ workout, onBack }: WorkoutScreenProps) {
   const [choices, setChoices] = useState<ExerciseChoice[]>([]);
   const [isChoosing, setIsChoosing] = useState(false);
   const [newName, setNewName] = useState("");
+  const [name, setName] = useState(workout.name);
+  const [draftName, setDraftName] = useState<string | null>(null);
   const [status, setStatus] = useState("");
 
   const refresh = useCallback(async () => {
@@ -77,6 +80,14 @@ export function WorkoutScreen({ workout, onBack }: WorkoutScreenProps) {
     }
   }
 
+  function saveName(draft: string) {
+    void save(async () => {
+      await renameWorkout(db, workout.id, draft);
+      setName(draft.trim());
+      setDraftName(null);
+    });
+  }
+
   function chooseExercise(choice: ExerciseChoice) {
     setIsChoosing(false);
     void save(() => addWorkoutExercise(db, workout.id, choice));
@@ -100,7 +111,43 @@ export function WorkoutScreen({ workout, onBack }: WorkoutScreenProps) {
         <Pressable accessibilityRole="button" style={styles.back} onPress={onBack}>
           <Text style={styles.link}>‹ Workouts</Text>
         </Pressable>
-        <Text style={styles.title}>{workout.name}</Text>
+        {draftName === null ? (
+          <View>
+            <Text style={styles.title}>{name}</Text>
+            <Pressable
+              accessibilityRole="button"
+              style={styles.back}
+              onPress={() => setDraftName(name)}
+            >
+              <Text style={styles.link}>Rename</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View>
+            <TextInput
+              accessibilityLabel="Workout name"
+              style={styles.input}
+              autoFocus
+              value={draftName}
+              onChangeText={setDraftName}
+            />
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.secondaryButton, draftName.trim() === "" && styles.disabled]}
+              disabled={draftName.trim() === ""}
+              onPress={() => saveName(draftName)}
+            >
+              <Text style={styles.link}>Save name</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              style={styles.secondaryButton}
+              onPress={() => setDraftName(null)}
+            >
+              <Text style={styles.link}>Cancel</Text>
+            </Pressable>
+          </View>
+        )}
         {status !== "" && <Text style={styles.error}>{status}</Text>}
         {exercises.length === 0 && <Text style={styles.detail}>No exercises yet.</Text>}
         {exercises.map((exercise) => (
@@ -182,14 +229,10 @@ export function WorkoutScreen({ workout, onBack }: WorkoutScreenProps) {
           accessibilityRole="button"
           style={styles.secondaryButton}
           onPress={() =>
-            Alert.alert(
-              `Delete ${workout.name}?`,
-              "All of its exercises and sets are deleted too.",
-              [
-                { text: "Cancel", style: "cancel" },
-                { text: "Delete", style: "destructive", onPress: () => void removeWorkout() },
-              ],
-            )
+            Alert.alert(`Delete ${name}?`, "All of its exercises and sets are deleted too.", [
+              { text: "Cancel", style: "cancel" },
+              { text: "Delete", style: "destructive", onPress: () => void removeWorkout() },
+            ])
           }
         >
           <Text style={styles.deleteText}>Delete workout</Text>

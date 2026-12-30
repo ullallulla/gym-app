@@ -17,6 +17,7 @@
     "react-native": "0.88.2"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3",
     "vite-plus": "catalog:"

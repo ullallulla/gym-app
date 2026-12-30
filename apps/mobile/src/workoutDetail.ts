@@ -213,3 +213,24 @@ export function deleteWorkoutExercise(
     );
   });
 }
+
+export function renameWorkout(db: SQLiteDatabase, workoutId: string, name: string): Promise<void> {
+  return writeInTransaction(db, async () => {
+    name = name.trim();
+    if (name === "") {
+      throw new Error("Enter a workout name.");
+    }
+
+    const result = await db.runAsync(
+      `UPDATE workouts
+      SET name = ?, revision = revision + 1
+      WHERE id = ?`,
+      name,
+      workoutId,
+    );
+
+    if (result.changes === 0) {
+      throw new Error("This workout no longer exists.");
+    }
+  });
+}

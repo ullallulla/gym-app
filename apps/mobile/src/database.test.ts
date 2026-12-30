@@ -12,6 +12,7 @@ import {
   deleteWorkoutSet,
   listExerciseChoices,
   listWorkoutExercises,
+  renameWorkout,
   updateWorkoutSet,
 } from "./workoutDetail";
 
@@ -160,6 +161,24 @@ test("a failed exercise deletion keeps its sets", async () => {
   );
 
   expect(await listWorkoutExercises(db, workout.id)).toEqual(before);
+});
+
+test("renaming a workout trims the name and rejects bad requests", async () => {
+  const { db, workout } = await openWorkout();
+  await addWorkout(db, "Pull day");
+  const other = (await listWorkouts(db)).find((item) => item.id !== workout.id)!;
+
+  await renameWorkout(db, workout.id, "  Heavy push ");
+  const renamed = await listWorkouts(db);
+  expect(renamed.find((item) => item.id === workout.id)).toMatchObject({
+    name: "Heavy push",
+    revision: 3,
+  });
+  expect(renamed.find((item) => item.id === other.id)).toEqual(other);
+
+  await expect(renameWorkout(db, workout.id, "   ")).rejects.toThrow(/Enter a workout name/);
+  await expect(renameWorkout(db, "missing", "Legs")).rejects.toThrow(/no longer exists/);
+  expect(await listWorkouts(db)).toEqual(renamed);
 });
 
 test("custom exercise names are unique without regard to case", async () => {
