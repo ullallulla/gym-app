@@ -11,12 +11,14 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
     isUpdatingSet,
     isReloadingSet,
     isDeletingSet,
+    isDeletingExercise,
     handleEditButton,
     exerciseStatus,
     exerciseLibrary,
     addExerciseStatus,
     handleAddExercise,
     handleMoveExercise,
+    handleDeleteExercise,
     createExerciseStatus,
     handleCreateExercise,
     renameExerciseStatus,
@@ -55,7 +57,10 @@ export function WorkoutDetail({ detail }: { detail: WorkoutDetailState }) {
               isFirst={index === 0}
               isLast={index === workoutExercises.length - 1}
               onMove={(direction) => void handleMoveExercise(exercise.id, direction)}
-              isEditDisabled={isUpdatingSet || isReloadingSet || isDeletingSet}
+              onDeleteExercise={() => void handleDeleteExercise(exercise)}
+              isEditDisabled={
+                isUpdatingSet || isReloadingSet || isDeletingSet || isDeletingExercise
+              }
               onEdit={handleEditButton}
               isBusy={isBusy}
               editingSetId={editingSet?.id ?? null}

@@ -7,6 +7,7 @@ type ExerciseBlockProps = {
   isFirst: boolean;
   isLast: boolean;
   onMove: (direction: "up" | "down") => void;
+  onDeleteExercise: () => void;
   isEditDisabled: boolean;
   onEdit: (workoutSet: WorkoutSet) => void;
   isBusy: boolean;
@@ -23,6 +24,7 @@ export function ExerciseBlock({
   isFirst,
   isLast,
   onMove,
+  onDeleteExercise,
   isEditDisabled,
   onEdit,
   isBusy,
@@ -40,6 +42,18 @@ export function ExerciseBlock({
       </button>{" "}
       <button type="button" disabled={isBusy || isLast} onClick={() => onMove("down")}>
         Move down
+      </button>{" "}
+      <button
+        type="button"
+        disabled={isBusy || sets.some((set) => set.id === editingSetId)}
+        onClick={() => {
+          const setCount = sets.length === 1 ? "1 set" : `${sets.length} sets`;
+          if (window.confirm(`Delete ${exercise.exercise_name} and its ${setCount}?`)) {
+            onDeleteExercise();
+          }
+        }}
+      >
+        Delete exercise
       </button>
       {sets.length === 0 ? (
         <p>No sets yet.</p>

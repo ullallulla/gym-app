@@ -11,6 +11,7 @@ import {
 } from "./exercises";
 import {
   createWorkoutExercise,
+  deleteWorkoutExercise,
   fetchWorkoutExercises,
   reorderWorkoutExercises,
   type CreateWorkoutExerciseRequest,
@@ -65,6 +66,7 @@ export function useWorkoutDetail() {
   const [isRenamingExercise, setIsRenamingExercise] = useState(false);
   const [renameExerciseStatus, setRenameExerciseStatus] = useState<ExerciseStatus | null>(null);
   const [isMovingExercise, setIsMovingExercise] = useState(false);
+  const [isDeletingExercise, setIsDeletingExercise] = useState(false);
   const [isCreatingExercise, setIsCreatingExercise] = useState(false);
   const [createExerciseStatus, setCreateExerciseStatus] = useState("");
   const pendingCustomExercises = useRef(new Map<string, CreateCustomExerciseRequest>());
@@ -79,7 +81,16 @@ export function useWorkoutDetail() {
     isAddingExercise ||
     isCreatingExercise ||
     isMovingExercise ||
+    isDeletingExercise ||
     isRenamingExercise;
+
+  function bumpExerciseRevision(exerciseId: string) {
+    setWorkoutExercises((currentExercises) =>
+      currentExercises.map((exercise) =>
+        exercise.id === exerciseId ? { ...exercise, revision: exercise.revision + 1 } : exercise,
+      ),
+    );
+  }
 
   async function loadWorkout(id: string) {
     if (isBusy) {
@@ -297,6 +308,49 @@ export function useWorkoutDetail() {
     }
   }
 
+  async function handleDeleteExercise(exercise: WorkoutExercise) {
+    if (!selectedWorkout || isBusy) {
+      return;
+    }
+    const exerciseId = exercise.id;
+    setIsDeletingExercise(true);
+    setExerciseStatus(null);
+
+    try {
+      await deleteWorkoutExercise(selectedWorkout.id, exerciseId, exercise.revision);
+      pendingSetRequests.current.delete(exerciseId);
+      setWorkoutExercises((currentExercises) =>
+        currentExercises.filter((current) => current.id !== exerciseId),
+      );
+      setWorkoutSets((currentSets) =>
+        currentSets.filter((set) => set.workout_exercise_id !== exerciseId),
+      );
+      setSelectedWorkout({ ...selectedWorkout, revision: selectedWorkout.revision + 1 });
+    } catch (error) {
+      let message = error instanceof Error ? `Error: ${error.message}` : "Error: Unknown error";
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          const [workout, exercises, sets] = await Promise.all([
+            fetchWorkout(selectedWorkout.id),
+            fetchWorkoutExercises(selectedWorkout.id),
+            fetchWorkoutSets(selectedWorkout.id),
+          ]);
+          setSelectedWorkout(workout);
+          setWorkoutExercises(exercises);
+          setWorkoutSets(sets);
+          message =
+            "This exercise was changed elsewhere, so it was not deleted. Check the latest version before deleting.";
+        } catch {
+          message =
+            "This exercise was changed elsewhere. Reload the workout to see the latest version.";
+        }
+      }
+      setExerciseStatus({ exerciseId, message });
+    } finally {
+      setIsDeletingExercise(false);
+    }
+  }
+
   async function handleAddSet(exerciseId: string) {
     if (!selectedWorkout || isBusy) {
       return;
@@ -323,6 +377,7 @@ export function useWorkoutDetail() {
         ...currentSets.filter((set) => set.id !== savedSet.id),
         savedSet,
       ]);
+      bumpExerciseRevision(exerciseId);
       setExerciseStatus(null);
     } catch (error) {
       if (error instanceof ApiError && error.status < 500) {
@@ -353,6 +408,7 @@ export function useWorkoutDetail() {
       setWorkoutSets((currentSets) =>
         currentSets.map((set) => (set.id === updatedSet.id ? updatedSet : set)),
       );
+      bumpExerciseRevision(updatedSet.workout_exercise_id);
     } catch (error) {
       let message = error instanceof Error ? `Error: ${error.message}` : "Error: Unknown error";
       if (error instanceof ApiError && error.status === 409) {
@@ -380,6 +436,7 @@ export function useWorkoutDetail() {
     try {
       await deleteWorkoutSet(selectedWorkout.id, workoutSet.id, workoutSet.revision);
       setWorkoutSets((currentSets) => currentSets.filter((set) => set.id !== workoutSet.id));
+      bumpExerciseRevision(exerciseId);
     } catch (error) {
       let message = error instanceof Error ? `Error: ${error.message}` : "Error: Unknown error";
       if (error instanceof ApiError && error.status === 409) {
@@ -421,6 +478,7 @@ export function useWorkoutDetail() {
       setWorkoutSets((currentSets) =>
         currentSets.map((set) => (set.id === updatedSet.id ? updatedSet : set)),
       );
+      bumpExerciseRevision(updatedSet.workout_exercise_id);
       setUpdateSetStatus("Set updated");
       setEditingSet(null);
       setHasSetConflict(false);
@@ -463,7 +521,7 @@ export function useWorkoutDetail() {
   }
 
   function handleEditButton(workoutSet: WorkoutSet) {
-    if (isUpdatingSet || isReloadingSet || isDeletingSet) {
+    if (isUpdatingSet || isReloadingSet || isDeletingSet || isDeletingExercise) {
       return;
     }
     setEditingSet(workoutSet);
@@ -495,6 +553,7 @@ export function useWorkoutDetail() {
     hasSetConflict,
     isReloadingSet,
     isDeletingSet,
+    isDeletingExercise,
     exerciseStatus,
     exerciseLibrary,
     addExerciseStatus,
@@ -508,6 +567,7 @@ export function useWorkoutDetail() {
     handleRenameExercise,
     handleAddExercise,
     handleMoveExercise,
+    handleDeleteExercise,
     handleAddSet,
     handleToggleSetCompleted,
     handleDeleteSet,

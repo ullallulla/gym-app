@@ -9,10 +9,10 @@ Updated: 2026-12-30.
 
 ## Active exercise — Milestone 3: delete an exercise block
 
-- **Done:** Set deletion in the API and web app; the user confirmed normal delete and the two-tab conflict in the browser. Create retries for a deleted set return 410. Explained: retrying a 409 with a fresh revision would delete changes the user never saw.
-- **Next (user):** Write the two deletes (sets, then block) and explain why the order matters.
-- **Then (user):** Choose how to log the removed sets (one event each, or IDs in the block event). Lock the workout and block, check the block revision, bump the workout revision.
-- **Then (agent):** Handler, tests, and web button.
+- **Done:** Set deletion (confirmed in the browser, committed). Block deletion: the user wrote the lock join, both deletes with `RETURNING`, and the event; agent assembled `deleteWorkoutExercise`, tests, and the web button. One event covers the block, with `set_ids` and `workout_revision`. Create retries for deleted sets or blocks return 410.
+- **Next (user):** Restart the Go API, try deleting exercises in the browser (including two tabs), and explain why adding a set blocks a stale exercise delete.
+- **Then (user):** Workout rename, then workout delete.
+- Recheck later: check before writing; block revision versus workout revision.
 - Recheck later: exercise names live only in `custom_exercises`; blocks store its ID.
 - User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
 
@@ -28,7 +28,7 @@ Updated: 2026-12-30.
 
 ## Latest verification
 
-- 2026-12-30: All Go tests passed against `gym_app_test`, including set deletion (agent-run).
+- 2026-12-30: All Go tests passed against `gym_app_test`, including set and block deletion (agent-run).
 - 2026-12-30: `vp check` and `vp run build` passed in `apps/web` (agent-run). `vp check` at the root fails only on existing formatting in `PLAN.md` and `package.json`.
 
 ## Startup

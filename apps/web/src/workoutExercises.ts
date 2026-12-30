@@ -69,3 +69,15 @@ export async function fetchWorkoutExercises(workoutId: string): Promise<WorkoutE
   const result: WorkoutExercise[] = await response.json();
   return result;
 }
+
+export async function deleteWorkoutExercise(
+  workoutId: string,
+  exerciseId: string,
+  expectedRevision: number,
+): Promise<void> {
+  const url = `/api/workouts/${workoutId}/exercises/${exerciseId}?expected_revision=${expectedRevision}`;
+  const response = await fetch(url, { method: "DELETE" });
+  if (!response.ok && response.status !== 404) {
+    throw await toApiError(response);
+  }
+}

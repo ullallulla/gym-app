@@ -389,6 +389,31 @@ func TestDeleteWorkoutSetRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestDeleteWorkoutExerciseRejectsInvalidInput(t *testing.T) {
+	validID := "00000000-0000-0000-0000-000000000001"
+	tests := []struct {
+		name, id, exerciseID, query, wantBody string
+	}{
+		{"invalid workout ID", "not-a-uuid", validID, "?expected_revision=1", "Invalid workout ID\n"},
+		{"invalid exercise ID", validID, "not-a-uuid", "?expected_revision=1", "Invalid workout exercise ID\n"},
+		{"missing revision", validID, validID, "", "expected revision must be greater than zero\n"},
+		{"zero revision", validID, validID, "?expected_revision=0", "expected revision must be greater than zero\n"},
+		{"non-numeric revision", validID, validID, "?expected_revision=two", "expected revision must be greater than zero\n"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := &application{}
+			rec := doJSON(t, app.deleteWorkoutExercise, http.MethodDelete,
+				"/api/workouts/"+tc.id+"/exercises/"+tc.exerciseID+tc.query, "",
+				map[string]string{"id": tc.id, "exerciseID": tc.exerciseID}, http.StatusBadRequest)
+			if rec.Body.String() != tc.wantBody {
+				t.Fatalf("body was %q, expected %q", rec.Body.String(), tc.wantBody)
+			}
+		})
+	}
+}
+
 func TestCreateCustomExerciseRejectsInvalidInput(t *testing.T) {
 	type testCase struct {
 		name     string
