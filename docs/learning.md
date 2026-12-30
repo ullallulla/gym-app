@@ -9,12 +9,14 @@ Updated: 2026-12-30.
 
 - Milestone 3 completed: set, block, and workout deletion, workout rename, and 404 on concurrent deletes, in the API and web app. All change-log events are kept for now (`PLAN.md`, Change-log retention).
 
-## Active exercise — Milestone 4: database backup and restore (not started)
+## Active exercise — Milestone 4: schema versions on the phone
 
-- **Next (user):** Back up the development database with `pg_dump`, restore it into a separate database, and compare row counts.
-- **Then:** Schedule backups with a copy off this machine, then Clerk login and server configuration.
+- **Decided by the user:** Phone app first, for Android and iOS (tested on Android); offline, no account, manual backups. One backup file works in both apps, then opt-in sync; Google sign-in later (`PLAN.md`).
+- **Done (agent):** Expo SDK 58 app in `apps/mobile`; storage in `src/database.ts`.
+- **Done (user):** The three functions; workouts save on the phone.
+- **Next (user):** Numbered schema migrations in `setUpDatabase` with `PRAGMA user_version`.
+- **Then:** Exercises, blocks, and sets on the phone; turn on `PRAGMA foreign_keys`. No sync queue until milestone 6.
 - Recheck later: which phones can sync after pruning (`pruned_through_sequence`).
-- Recheck later: check before writing; block revision versus workout revision.
 - Recheck later: exercise names live only in `custom_exercises`; blocks store its ID.
 - User prefers one small case at a time, with concrete example rows or pictures and a skeleton.
 
@@ -41,4 +43,4 @@ go -C services/api run ./cmd/server
 ```
 
 Test DB: `set -gx TEST_DATABASE_URL 'postgres://gym_app:gym_app_dev@127.0.0.1:5432/gym_app_test?sslmode=disable'`, then `go -C services/api test -v -count=1 ./...`.
-Web: `apps/web`, `vp run dev`. WSL: `vp run dev --host <WSL-IP> --port 5173 --strictPort` (IP: `hostname -I`). Restart Go API after Go changes.
+Phone: `apps/mobile`, `pnpm start`, scan with Expo Go. Web: `apps/web`, `vp run dev`. WSL: `vp run dev --host <WSL-IP> --port 5173 --strictPort` (IP: `hostname -I`). Restart Go API after Go changes.
