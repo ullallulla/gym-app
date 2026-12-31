@@ -24,6 +24,7 @@ import {
   listExerciseChoices,
   listWorkoutExercises,
   renameWorkout,
+  reorderWorkoutExercises,
   updateWorkoutSet,
   type ExerciseChoice,
   type WorkoutExercise,
@@ -88,6 +89,12 @@ export function WorkoutScreen({ workout, onBack }: WorkoutScreenProps) {
     });
   }
 
+  function moveExercise(from: number, to: number) {
+    const ids = exercises.map((exercise) => exercise.id);
+    [ids[from], ids[to]] = [ids[to], ids[from]];
+    void save(() => reorderWorkoutExercises(db, workout.id, ids));
+  }
+
   function chooseExercise(choice: ExerciseChoice) {
     setIsChoosing(false);
     void save(() => addWorkoutExercise(db, workout.id, choice));
@@ -150,13 +157,33 @@ export function WorkoutScreen({ workout, onBack }: WorkoutScreenProps) {
         )}
         {status !== "" && <Text style={styles.error}>{status}</Text>}
         {exercises.length === 0 && <Text style={styles.detail}>No exercises yet.</Text>}
-        {exercises.map((exercise) => (
+        {exercises.map((exercise, index) => (
           <View key={exercise.id} style={styles.exercise}>
             <Text style={styles.exerciseName}>{exercise.exercise_name}</Text>
-            {exercise.sets.map((set, index) => (
+            <View style={styles.moveRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Move ${exercise.exercise_name} up`}
+                style={[styles.back, index === 0 && styles.disabled]}
+                disabled={index === 0}
+                onPress={() => moveExercise(index, index - 1)}
+              >
+                <Text style={styles.link}>Move up</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Move ${exercise.exercise_name} down`}
+                style={[styles.back, index === exercises.length - 1 && styles.disabled]}
+                disabled={index === exercises.length - 1}
+                onPress={() => moveExercise(index, index + 1)}
+              >
+                <Text style={styles.link}>Move down</Text>
+              </Pressable>
+            </View>
+            {exercise.sets.map((set, setIndex) => (
               <SetRow
                 key={set.id}
-                number={index + 1}
+                number={setIndex + 1}
                 set={set}
                 onSave={(values) => void save(() => updateWorkoutSet(db, set, values))}
                 onDelete={() => void save(() => deleteWorkoutSet(db, set))}
@@ -251,6 +278,7 @@ const styles = StyleSheet.create({
   detail: { fontSize: 16, color: "#6b6375" },
   error: { fontSize: 16, color: "#b00020" },
   exercise: { gap: 8, borderWidth: 1, borderColor: "#e5e4e7", borderRadius: 14, padding: 12 },
+  moveRow: { flexDirection: "row", gap: 24 },
   exerciseName: { fontSize: 20, fontWeight: "600", color: "#08060d" },
   button: { backgroundColor: "#7a1fc2", borderRadius: 10, padding: 16, alignItems: "center" },
   buttonText: { color: "#fff", fontSize: 18, fontWeight: "600" },

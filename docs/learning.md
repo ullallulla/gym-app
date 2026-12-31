@@ -13,8 +13,8 @@ Updated: 2026-12-31.
 
 - **Decided by the user:** Phone app first, for Android and iOS (tested on Android); offline, no account, manual backups. One backup file works in both apps, then opt-in sync; Google sign-in later (`PLAN.md`).
 - **Done:** Expo SDK 58 app in `apps/mobile`. User wrote workout saving and deletion, numbered migrations, and the preset migration. Agent added custom exercises, blocks, sets, foreign keys, the workout screen, and SQLite tests.
-- **Done, confirmed by user on the phone:** logging a workout, restarting, deleting workouts and exercises. User wrote workout renaming; agent added its field and tests.
-- **Next (user):** Try renaming on the phone, then write exercise reordering.
+- **Done, confirmed by user on the phone:** logging a workout, restarting, renaming workouts, deleting workouts and exercises. User wrote exercise reordering; agent added buttons and tests.
+- **Next (user):** Try reordering on the phone; phone editing is then complete.
 - **Then:** Manual backups, in small slices.
 - Recheck later: which phones can sync after pruning (`pruned_through_sequence`).
 - Recheck later: exercise names live only in `custom_exercises`; blocks store its ID.
@@ -28,7 +28,7 @@ Updated: 2026-12-31.
 
 ## Latest verification
 
-- 2026-12-31: Phone app tests and type check passed, including renaming (agent-run).
+- 2026-12-31: Phone app tests and type check passed, including reordering (agent-run).
 - 2026-12-30: All Go tests passed against `gym_app_test`, including workout deletion (agent-run).
 - 2026-12-30: Web `vp check` and build passed (agent-run).
 

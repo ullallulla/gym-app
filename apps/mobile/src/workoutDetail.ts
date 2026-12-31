@@ -234,3 +234,40 @@ export function renameWorkout(db: SQLiteDatabase, workoutId: string, name: strin
     }
   });
 }
+
+export function reorderWorkoutExercises(
+  db: SQLiteDatabase,
+  workoutId: string,
+  exerciseIds: string[],
+): Promise<void> {
+  return writeInTransaction(db, async () => {
+    const blocks = await db.getAllAsync<{ id: string }>(
+      `SELECT id FROM workout_exercises WHERE workout_id = ?`,
+      workoutId,
+    );
+    const uniqueIds = new Set(exerciseIds);
+    if (
+      exerciseIds.length !== blocks.length ||
+      uniqueIds.size !== blocks.length ||
+      !blocks.every((block) => uniqueIds.has(block.id))
+    ) {
+      throw new Error("The exercises have changed. Try again.");
+    }
+    for (const [index, id] of exerciseIds.entries()) {
+      await db.runAsync(
+        `UPDATE workout_exercises
+        SET position = ?, revision = revision + 1
+        WHERE id = ? AND workout_id = ?`,
+        index + 1,
+        id,
+        workoutId,
+      );
+    }
+    await db.runAsync(
+      `UPDATE workouts
+      SET revision = revision + 1
+      WHERE id = ?`,
+      workoutId,
+    );
+  });
+}

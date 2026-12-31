@@ -13,6 +13,7 @@ import {
   listExerciseChoices,
   listWorkoutExercises,
   renameWorkout,
+  reorderWorkoutExercises,
   updateWorkoutSet,
 } from "./workoutDetail";
 
@@ -179,6 +180,37 @@ test("renaming a workout trims the name and rejects bad requests", async () => {
   await expect(renameWorkout(db, workout.id, "   ")).rejects.toThrow(/Enter a workout name/);
   await expect(renameWorkout(db, "missing", "Legs")).rejects.toThrow(/no longer exists/);
   expect(await listWorkouts(db)).toEqual(renamed);
+});
+
+test("reordering exercises renumbers them and keeps their sets", async () => {
+  const { db, workout, bench } = await openWorkoutWithTwoExercises();
+  await addWorkoutExercise(db, workout.id, bench);
+  const [removed, second, third] = await listWorkoutExercises(db, workout.id);
+  await deleteWorkoutExercise(db, workout.id, removed.id);
+  const { revision } = (await listWorkouts(db))[0];
+
+  await reorderWorkoutExercises(db, workout.id, [third.id, second.id]);
+
+  expect(await listWorkoutExercises(db, workout.id)).toEqual([
+    { ...third, position: 1, revision: third.revision + 1 },
+    { ...second, position: 2, revision: second.revision + 1 },
+  ]);
+  expect((await listWorkouts(db))[0].revision).toBe(revision + 1);
+});
+
+test("a rejected or failed reorder changes nothing", async () => {
+  const { raw, db, workout } = await openWorkoutWithTwoExercises();
+  const before = await listWorkoutExercises(db, workout.id);
+  const [a, b] = before.map((exercise) => exercise.id);
+
+  for (const ids of [[], [a], [a, a], [a, "missing"], [a, b, a]]) {
+    await expect(reorderWorkoutExercises(db, workout.id, ids)).rejects.toThrow(/have changed/);
+  }
+  raw.exec(`CREATE TRIGGER fail_revision BEFORE UPDATE ON workouts
+    BEGIN SELECT RAISE(ABORT, 'planned failure'); END`);
+  await expect(reorderWorkoutExercises(db, workout.id, [b, a])).rejects.toThrow(/planned failure/);
+
+  expect(await listWorkoutExercises(db, workout.id)).toEqual(before);
 });
 
 test("custom exercise names are unique without regard to case", async () => {
