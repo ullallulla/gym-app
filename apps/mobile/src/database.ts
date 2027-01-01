@@ -9,6 +9,24 @@ export type Workout = {
   revision: number;
 };
 
+export type CustomExercise = {
+  id: string;
+  name: string;
+  created_at: string;
+  archived_at: string | null;
+  revision: number;
+};
+
+export type WorkoutExerciseRow = {
+  id: string;
+  workout_id: string;
+  preset_exercise_id: string | null;
+  custom_exercise_id: string | null;
+  position: number;
+  revision: number;
+  created_at: string;
+};
+
 const migrations = [
   `CREATE TABLE IF NOT EXISTS workouts (
     id TEXT PRIMARY KEY NOT NULL,
