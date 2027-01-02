@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSQLiteContext } from "expo-sqlite";
 import { addWorkout, listWorkouts, type Workout } from "./database";
+import { shareBackup } from "./shareBackup";
 
 type WorkoutsScreenProps = {
   onSelect: (workout: Workout) => void;
@@ -13,6 +14,7 @@ export function WorkoutsScreen({ onSelect }: WorkoutsScreenProps) {
   const [name, setName] = useState("");
   const [status, setStatus] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
   const trimmedName = name.trim();
   const isDisabled = isSaving || trimmedName === "";
 
@@ -41,6 +43,18 @@ export function WorkoutsScreen({ onSelect }: WorkoutsScreenProps) {
     }
   }
 
+  async function handleShare() {
+    setIsSharing(true);
+    setStatus("");
+    try {
+      await shareBackup(db);
+    } catch (error) {
+      setStatus(`Error: ${String(error)}`);
+    } finally {
+      setIsSharing(false);
+    }
+  }
+
   return (
     <View style={styles.screen}>
       <Text style={styles.title}>Workouts</Text>
@@ -62,6 +76,7 @@ export function WorkoutsScreen({ onSelect }: WorkoutsScreenProps) {
       </Pressable>
       {status !== "" && <Text style={styles.error}>{status}</Text>}
       <FlatList
+        style={styles.list}
         data={workouts}
         keyExtractor={(workout) => workout.id}
         keyboardShouldPersistTaps="handled"
@@ -73,6 +88,19 @@ export function WorkoutsScreen({ onSelect }: WorkoutsScreenProps) {
           </Pressable>
         )}
       />
+      <View style={styles.backup}>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.secondaryButton, isSharing && styles.buttonDisabled]}
+          disabled={isSharing}
+          onPress={() => void handleShare()}
+        >
+          <Text style={styles.secondaryButtonText}>Share backup</Text>
+        </Pressable>
+        <Text style={styles.detail}>
+          The file is not encrypted. Anyone who has it can read your workouts.
+        </Text>
+      </View>
     </View>
   );
 }
@@ -91,6 +119,16 @@ const styles = StyleSheet.create({
   button: { backgroundColor: "#7a1fc2", borderRadius: 10, padding: 16, alignItems: "center" },
   buttonDisabled: { opacity: 0.4 },
   buttonText: { color: "#fff", fontSize: 18, fontWeight: "600" },
+  list: { flex: 1 },
+  backup: { gap: 8, paddingBottom: 32 },
+  secondaryButton: {
+    borderWidth: 1,
+    borderColor: "#7a1fc2",
+    borderRadius: 10,
+    padding: 14,
+    alignItems: "center",
+  },
+  secondaryButtonText: { color: "#7a1fc2", fontSize: 18, fontWeight: "600" },
   error: { color: "#b00020", fontSize: 16 },
   row: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e4e7" },
   name: { fontSize: 18, color: "#08060d" },

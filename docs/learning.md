@@ -1,6 +1,6 @@
 # Learning checkpoint
 
-Updated: 2027-01-01.
+Updated: 2027-01-02.
 
 ## Current progress
 
@@ -13,8 +13,9 @@ Updated: 2027-01-01.
 - **Decided by the user:** Phone app first, for Android and iOS (tested on Android); offline, no account, manual backups. One backup file works in both apps, then opt-in sync; Google sign-in later (`PLAN.md`).
 - **Done:** Expo SDK 58 app in `apps/mobile`. User wrote migrations and most workout writes; agent added screens and tests.
 - **Done:** Phone deletion, renaming, and reordering (unconfirmed on the phone); demo APK works (user-reported).
-- **Done:** User wrote `createBackup` (`backup.ts`) and its first test; agent added two more: all phone data as one versioned object.
-- **Next:** Save and share the backup as a JSON file on the phone.
+- **Done:** User wrote `createBackup` (`backup.ts`): all phone data as one versioned object.
+- **Written, untested on the phone:** user wrote `shareBackup`; agent added the button.
+- **Next:** Confirm sharing on the phone; then import a backup (validate the whole file, replace all data in one transaction).
 - **Later:** Drag to reorder exercises.
 - Recheck later: which phones can sync after pruning (`pruned_through_sequence`).
 - Recheck later: exercise names live only in `custom_exercises`; blocks store its ID.
@@ -28,7 +29,7 @@ Updated: 2027-01-01.
 
 ## Latest verification
 
-- 2027-01-01: Phone app tests and type check passed, including backup (agent-run).
+- 2027-01-02: Phone app tests and type check passed, including backup (agent-run).
 - 2026-12-30: All Go tests passed against `gym_app_test`, including workout deletion (agent-run).
 - 2026-12-30: Web `vp check` and build passed (agent-run).
 
